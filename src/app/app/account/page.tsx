@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { DarkThemePicker } from "@/components/layout/theme-toggle";
 import { PageHeader, Section } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
@@ -24,6 +25,12 @@ export default function AccountPage() {
           <Field label="New password" hint="At least 8 characters"><Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
           <Button type="submit" disabled={!!impersonator}>Update password</Button>
         </form>
+      </Section>
+      <Section title="Appearance" className="mt-6 max-w-lg">
+        <div className="space-y-3 p-4">
+          <p className="text-sm text-muted-foreground">Choose a color theme for dark mode.</p>
+          <DarkThemePicker />
+        </div>
       </Section>
     </>
   );

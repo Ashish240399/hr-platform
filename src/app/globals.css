@@ -36,6 +36,63 @@
   --ring: #818cf8;
 }
 
+/* Alternate dark palettes — selected via <html data-dark-theme="…">. "midnight" is the default above. */
+.dark[data-dark-theme="graphite"] {
+  --background: #0e0f11;
+  --foreground: #e5e7eb;
+  --card: #17181b;
+  --muted: #212226;
+  --muted-foreground: #9ca3af;
+  --border: #2e3036;
+  --primary: #60a5fa;
+  --primary-foreground: #0e0f11;
+  --accent: #1c2533;
+  --accent-foreground: #bfdbfe;
+  --ring: #60a5fa;
+}
+
+.dark[data-dark-theme="forest"] {
+  --background: #07130f;
+  --foreground: #e2ece7;
+  --card: #0d1f19;
+  --muted: #142a22;
+  --muted-foreground: #8fb3a4;
+  --border: #1f3d32;
+  --primary: #34d399;
+  --primary-foreground: #04120c;
+  --accent: #123528;
+  --accent-foreground: #a7f3d0;
+  --ring: #34d399;
+}
+
+.dark[data-dark-theme="plum"] {
+  --background: #130b1c;
+  --foreground: #ede6f5;
+  --card: #1c1229;
+  --muted: #271a38;
+  --muted-foreground: #b4a3c9;
+  --border: #392851;
+  --primary: #e879f9;
+  --primary-foreground: #1a0b22;
+  --accent: #33183f;
+  --accent-foreground: #f5d0fe;
+  --ring: #e879f9;
+}
+
+.dark[data-dark-theme="ember"] {
+  --background: #140f0a;
+  --foreground: #f1e9e1;
+  --card: #1e1711;
+  --muted: #2a2018;
+  --muted-foreground: #bba796;
+  --border: #3d2f23;
+  --primary: #fb923c;
+  --primary-foreground: #1a0e05;
+  --accent: #3a2414;
+  --accent-foreground: #fed7aa;
+  --ring: #fb923c;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

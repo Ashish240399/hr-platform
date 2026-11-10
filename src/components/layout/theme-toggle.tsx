@@ -1,7 +1,31 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
+import * as React from "react";
+import { Check, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+const MODE_KEY = "peoplix-theme";
+const DARK_THEME_KEY = "peoplix-dark-theme";
+
+/** Dark-mode palettes. Ids map to `.dark[data-dark-theme="…"]` blocks in globals.css. */
+export const DARK_THEMES = [
+  { id: "midnight", label: "Midnight", background: "#0b1020", card: "#111830", primary: "#818cf8" },
+  { id: "graphite", label: "Graphite", background: "#0e0f11", card: "#17181b", primary: "#60a5fa" },
+  { id: "forest", label: "Forest", background: "#07130f", card: "#0d1f19", primary: "#34d399" },
+  { id: "plum", label: "Plum", background: "#130b1c", card: "#1c1229", primary: "#e879f9" },
+  { id: "ember", label: "Ember", background: "#140f0a", card: "#1e1711", primary: "#fb923c" },
+] as const;
+
+export type DarkThemeId = (typeof DARK_THEMES)[number]["id"];
+const DEFAULT_DARK_THEME: DarkThemeId = "midnight";
+
+function setMode(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  try {
+    localStorage.setItem(MODE_KEY, dark ? "dark" : "light");
+  } catch {}
+}
 
 export function ThemeToggle() {
   return (
@@ -9,13 +33,7 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       aria-label="Toggle dark mode"
-      onClick={() => {
-        const next = !document.documentElement.classList.contains("dark");
-        document.documentElement.classList.toggle("dark", next);
-        try {
-          localStorage.setItem("peoplix-theme", next ? "dark" : "light");
-        } catch {}
-      }}
+      onClick={() => setMode(!document.documentElement.classList.contains("dark"))}
     >
       <Sun className="hidden dark:block" />
       <Moon className="dark:hidden" />
@@ -23,5 +41,64 @@ export function ThemeToggle() {
   );
 }
 
-/** Inline script that applies the saved theme before paint. */
-export const themeScript = `try{var t=localStorage.getItem('peoplix-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;
+const darkThemeListeners = new Set<() => void>();
+
+function subscribeDarkTheme(cb: () => void) {
+  darkThemeListeners.add(cb);
+  return () => darkThemeListeners.delete(cb);
+}
+
+function getDarkTheme(): DarkThemeId {
+  const attr = document.documentElement.dataset.darkTheme;
+  return DARK_THEMES.find((t) => t.id === attr)?.id ?? DEFAULT_DARK_THEME;
+}
+
+function applyDarkTheme(id: DarkThemeId) {
+  document.documentElement.dataset.darkTheme = id;
+  try {
+    localStorage.setItem(DARK_THEME_KEY, id);
+  } catch {}
+  setMode(true);
+  darkThemeListeners.forEach((cb) => cb());
+}
+
+/** Swatch picker for the dark-mode palette. Choosing one also switches to dark mode. */
+export function DarkThemePicker() {
+  const current = React.useSyncExternalStore(subscribeDarkTheme, getDarkTheme, () => DEFAULT_DARK_THEME);
+  const choose = applyDarkTheme;
+
+  return (
+    <div role="radiogroup" aria-label="Dark theme" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {DARK_THEMES.map((t) => {
+        const selected = t.id === current;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => choose(t.id)}
+            className={cn(
+              "rounded-lg border p-2 text-left transition-colors hover:bg-muted",
+              selected && "border-primary ring-1 ring-primary",
+            )}
+          >
+            <div className="flex h-14 overflow-hidden rounded-md" style={{ background: t.background }}>
+              <div className="m-2 flex flex-1 flex-col justify-end gap-1 rounded p-1.5" style={{ background: t.card }}>
+                <span className="h-1.5 w-2/3 rounded-full opacity-40" style={{ background: "#ffffff" }} />
+                <span className="h-1.5 w-1/3 rounded-full" style={{ background: t.primary }} />
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-sm font-medium">
+              {t.label}
+              {selected && <Check className="size-4 text-primary" />}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Inline script that applies the saved theme (mode + dark palette) before paint. */
+export const themeScript = `try{var d=document.documentElement,t=localStorage.getItem('${MODE_KEY}'),p=localStorage.getItem('${DARK_THEME_KEY}');d.dataset.darkTheme=p||'${DEFAULT_DARK_THEME}';if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark')}catch(e){}`;
