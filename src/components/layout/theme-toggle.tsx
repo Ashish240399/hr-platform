@@ -19,12 +19,28 @@ export const DARK_THEMES = [
 
 export type DarkThemeId = (typeof DARK_THEMES)[number]["id"];
 const DEFAULT_DARK_THEME: DarkThemeId = "midnight";
+/** Must match `--background` in `:root` (globals.css). */
+export const LIGHT_BACKGROUND = "#f7f7fb";
+
+const DARK_BACKGROUNDS = Object.fromEntries(DARK_THEMES.map((t) => [t.id, t.background]));
+
+/** Points the mobile browser bar (`<meta name="theme-color">`) at the active background. */
+function syncThemeColor() {
+  const d = document.documentElement;
+  const color = d.classList.contains("dark")
+    ? (DARK_BACKGROUNDS[d.dataset.darkTheme ?? ""] ?? DARK_BACKGROUNDS[DEFAULT_DARK_THEME])
+    : LIGHT_BACKGROUND;
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+    m.content = color;
+  });
+}
 
 function setMode(dark: boolean) {
   document.documentElement.classList.toggle("dark", dark);
   try {
     localStorage.setItem(MODE_KEY, dark ? "dark" : "light");
   } catch {}
+  syncThemeColor();
 }
 
 export function ThemeToggle() {
@@ -58,7 +74,7 @@ function applyDarkTheme(id: DarkThemeId) {
   try {
     localStorage.setItem(DARK_THEME_KEY, id);
   } catch {}
-  setMode(true);
+  setMode(true); // also syncs the browser-bar color
   darkThemeListeners.forEach((cb) => cb());
 }
 
@@ -100,5 +116,8 @@ export function DarkThemePicker() {
   );
 }
 
-/** Inline script that applies the saved theme (mode + dark palette) before paint. */
-export const themeScript = `try{var d=document.documentElement,t=localStorage.getItem('${MODE_KEY}'),p=localStorage.getItem('${DARK_THEME_KEY}');d.dataset.darkTheme=p||'${DEFAULT_DARK_THEME}';if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark')}catch(e){}`;
+/**
+ * Inline script that applies the saved theme (mode + dark palette) before paint, then points
+ * the browser-bar color at it — immediately and again once the metadata tags are in the DOM.
+ */
+export const themeScript = `try{var d=document.documentElement,t=localStorage.getItem('${MODE_KEY}'),p=localStorage.getItem('${DARK_THEME_KEY}'),b=${JSON.stringify(DARK_BACKGROUNDS)};if(!b[p])p='${DEFAULT_DARK_THEME}';d.dataset.darkTheme=p;if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))d.classList.add('dark');var s=function(){var c=d.classList.contains('dark')?b[p]:'${LIGHT_BACKGROUND}';document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=c})};s();document.addEventListener('DOMContentLoaded',s)}catch(e){}`;
