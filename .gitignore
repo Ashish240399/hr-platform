@@ -9,3 +9,4 @@ coverage
 
 # Local JSON database (used until MONGODB_URI is set)
 .data
+.env
