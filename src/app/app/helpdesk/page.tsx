@@ -19,6 +19,7 @@ import { formatDate } from "@/core/infrastructure/dates";
 import { humanize } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function HelpdeskPage() {
   const { user } = useApp();
@@ -45,7 +46,7 @@ export default function HelpdeskPage() {
     async () => (selected ? api.paged.helpdesk.tickets({ pageSize: 1, filter: { id: selected } }) : undefined),
     [selected],
   );
-  if (!result || !page || !user) return null;
+  if (!result || !page || !user) return <PageSkeleton variant="table" />;
   const isAgent = result.isAgent;
   const list = page.items;
   const t = selected ? selectedPage?.items[0] : undefined;

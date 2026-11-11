@@ -24,6 +24,7 @@ import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 import { forDevice } from "@/config/mobile";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 const CELL: Record<string, string> = {
   present: "bg-emerald-500/80 text-white", late: "bg-amber-500/80 text-white", half_day: "bg-amber-300 text-black",
@@ -63,7 +64,7 @@ export default function AttendancePage() {
     const leaves = requests.filter((r) => r.userId === user!.id && r.status === "approved");
     return { isApprover, record, mine, leaves, holidays, regs, team, register, shifts, myShift };
   }, [month, date, user?.id, hasLeave]);
-  if (!data || !company || !user) return null;
+  if (!data || !company || !user) return <PageSkeleton variant="dashboard" />;
   const isApprover = data.isApprover;
 
   const t = today();

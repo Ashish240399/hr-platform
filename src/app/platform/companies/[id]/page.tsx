@@ -17,6 +17,7 @@ import { CATEGORY_LABELS, MODULES, ModuleCatalog, type ModuleCategory } from "@/
 import { formatDate } from "@/core/infrastructure/dates";
 import { money } from "@/lib/utils";
 import { api } from "@/lib/api/client";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function CompanyDetail() {
   const { id } = useParams<{ id: string }>();
@@ -29,7 +30,7 @@ export default function CompanyDetail() {
   const [edit, setEdit] = React.useState<{ name: string; contactEmail: string; industry: string }>();
 
   if (error) return <p className="text-sm text-danger">{error}</p>;
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="detail" />;
   const { m, plans } = data;
   const c = m.company;
 

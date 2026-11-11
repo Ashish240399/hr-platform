@@ -18,6 +18,7 @@ import { formatDate } from "@/core/infrastructure/dates";
 import { humanize, money } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function AssetsPage() {
   const { user } = useApp();
@@ -26,7 +27,7 @@ export default function AssetsPage() {
   const [edit, setEdit] = React.useState<{ id?: string; name: string; type: Asset["type"]; serialNo: string; value: string }>();
   const [assigning, setAssigning] = React.useState<{ id: string; userId: string }>();
   const { data } = useLiveQuery(() => api.assets.assets(), [user?.id]);
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="table" />;
   const isHr = user.role === "hr_admin";
   const count = (s: Asset["status"]) => data.filter((a) => a.status === s).length;
 

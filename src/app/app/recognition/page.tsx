@@ -19,6 +19,7 @@ import { formatDate } from "@/core/infrastructure/dates";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 const BADGES: Record<Praise["badge"], { label: string; emoji: string }> = {
   team_player: { label: "Team player", emoji: "🤝" },
@@ -36,7 +37,7 @@ export default function RecognitionPage() {
   const [v, setV] = React.useState({ toId: "", badge: "team_player" as Praise["badge"], message: "" });
   const { data } = useLiveQuery(async () => ({ top: await api.recognition.leaderboard() }));
   const { data: wall, pager } = usePagedQuery((req) => api.paged.recognition.wall(req), {}, [user?.id]);
-  if (!data || !wall || !user) return null;
+  if (!data || !wall || !user) return <PageSkeleton variant="feed" />;
   return (
     <>
       <PageHeader title="Recognition" description="Celebrate great work, publicly." actions={<Button onClick={() => { setV({ toId: "", badge: "team_player", message: "" }); setOpen(true); }}><Plus /> Give praise</Button>} />

@@ -15,6 +15,7 @@ import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function Home() {
   const { user, company, canAccess } = useApp();
@@ -33,21 +34,24 @@ export default function Home() {
 
   const { data } = useLiveQuery(async () => {
     const me = user!.id;
-    const isApprover = await api.employees.isManagerOfAnyone();
     const pending = <T extends { status: string; userId: string; awaitingMe?: boolean }>(xs: T[], status: string) =>
       xs.filter((r) => ("awaitingMe" in r ? r.awaitingMe : r.status === status && r.userId !== me)).length;
+    // Everything starts at once; only the approver queues wait for the manager check.
+    const approver = api.employees.isManagerOfAnyone();
+    const ifApprover = <T,>(enabled: boolean, load: () => Promise<T[]>): Promise<T[]> =>
+      enabled ? approver.then((yes) => (yes ? load() : [])) : Promise.resolve([]);
     const [record, leaveReqs, regs, claims, entries, onLeave, holidays, balances, announcements, tasks, compOffs, probations] = await Promise.all([
       can.attendance ? api.attendance.todayRecord() : undefined,
-      can.leave && isApprover ? api.leave.requests() : [],
-      can.attendance && isApprover ? api.attendance.regularizations() : [],
-      can.expenses && isApprover ? api.expenses.claims() : [],
-      can.timesheets && isApprover ? api.timesheets.entries() : [],
+      ifApprover(can.leave, () => api.leave.requests()),
+      ifApprover(can.attendance, () => api.attendance.regularizations()),
+      ifApprover(can.expenses, () => api.expenses.claims()),
+      ifApprover(can.timesheets, () => api.timesheets.entries()),
       can.leave ? api.leave.onLeave(t) : [],
       can.leave ? api.leave.holidays() : [],
       can.leave ? api.leave.balances() : [],
       can.announcements ? api.announcements.feed() : [],
       can.onboarding ? api.lifecycle.tasks() : [],
-      can.leave && isApprover ? api.leave.compOffs() : [],
+      ifApprover(can.leave, () => api.leave.compOffs()),
       user!.role === "hr_admin" ? api.employees.probationsDue(14) : [],
     ]);
     return {
@@ -65,7 +69,7 @@ export default function Home() {
     };
   }, [user?.id, t, ...Object.values(can)]);
 
-  if (!user || !company || !data) return null;
+  if (!user || !company || !data) return <PageSkeleton variant="dashboard" />;
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const thisMonth = t.slice(5, 7);

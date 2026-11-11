@@ -16,6 +16,7 @@ import { usePeople } from "@/hooks/use-people";
 import type { OrgNode } from "@/core/services/people";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 type Tab = "chart" | "departments" | "designations" | "locations";
 type Editing = { kind: Exclude<Tab, "chart">; id?: string; values: Record<string, string> };
@@ -35,7 +36,7 @@ export default function OrganizationPage() {
     ]);
     return { chart, departments, designations, locations };
   });
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="cards" />;
   const isHr = user?.role === "hr_admin";
   const count = (key: "departmentId" | "designationId" | "locationId", id: string) => people.active.filter((u) => u[key] === id).length;
 

@@ -13,6 +13,7 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import type { Plan } from "@/core/domain/types";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog, type ModuleCategory } from "@/core/modules/catalog";
 import { api } from "@/lib/api/client";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function PlansPage() {
   const run = useAction();
@@ -21,7 +22,7 @@ export default function PlansPage() {
     return { plans, usage: Object.fromEntries(companies.map((c) => [c.id, c.planId])) };
   });
   const [editing, setEditing] = React.useState<Plan | "new">();
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="cards" />;
   const { plans } = data;
   const count = (id: string) => Object.values(data.usage).filter((p) => p === id).length;
 

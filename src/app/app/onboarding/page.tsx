@@ -18,6 +18,7 @@ import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { cn, humanize } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function OnboardingPage() {
   const { user } = useApp();
@@ -33,7 +34,7 @@ export default function OnboardingPage() {
     const [tasks, separations, toggleable] = await Promise.all([api.lifecycle.tasks(), api.lifecycle.separations(), api.lifecycle.toggleableIds()]);
     return { tasks, separations, canToggle: new Set(toggleable) };
   }, [user?.id]);
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="table" />;
   const isHr = user.role === "hr_admin";
   const mySep = data.separations.find((s) => s.userId === user.id && (s.status === "pending" || s.status === "approved"));
 

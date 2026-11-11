@@ -19,6 +19,7 @@ import { CANDIDATE_STAGES } from "@/core/domain/constants";
 import { shiftDays, today } from "@/core/infrastructure/dates";
 import { api, type UploadedFile } from "@/lib/api/client";
 import { cn, humanize, money } from "@/lib/utils";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 type JobForm = { title: string; departmentId: string; locationId: string; hiringManagerId: string; employmentType: JobOpening["employmentType"]; openings: number; status: JobOpening["status"]; description: string };
 
@@ -49,7 +50,7 @@ export default function RecruitmentPage() {
     ]);
     return { canManage, jobs, candidates, departments, locations, interviews };
   });
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="cards" />;
   const canManage = data.canManage;
   const current = data.jobs.find((j) => j.id === jobId) ?? data.jobs[0];
   const candidates = data.candidates.filter((c) => c.jobId === current?.id);

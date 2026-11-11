@@ -62,11 +62,39 @@ export class ChangeFeed {
 
 /** Thin HTTP client for /api/v1. Use the typed `api` object below rather than this directly. */
 export class ApiClient {
+  /** How long an identical read is shared when no data changed in between. */
+  static readonly READ_REUSE_MS = 2000;
+  private readonly reads = new Map<string, { version: number; at: number; promise: Promise<unknown> }>();
+
   constructor(private readonly baseUrl = "/api/v1", readonly changes = new ChangeFeed()) {}
 
   query<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
     const qs = args.length ? `?args=${encodeURIComponent(JSON.stringify(args))}` : "";
-    return this.send<T>("GET", this.path(resource, action) + qs);
+    return this.read<T>(this.path(resource, action) + qs);
+  }
+
+  /**
+   * GET with request sharing: many components on one screen ask for the same
+   * data (the directory, notifications, the session …). Identical reads that
+   * are in flight, or finished within READ_REUSE_MS with no data change since,
+   * share one network request. Any command bumps the change version, so the
+   * next read always goes to the server.
+   */
+  private read<T>(url: string, fresh = false): Promise<T> {
+    const version = this.changes.getVersion();
+    const now = Date.now();
+    const hit = this.reads.get(url);
+    if (!fresh && hit && hit.version === version && now - hit.at < ApiClient.READ_REUSE_MS) return hit.promise as Promise<T>;
+    if (this.reads.size > 200) {
+      for (const [k, v] of this.reads) if (v.version !== version || now - v.at >= ApiClient.READ_REUSE_MS) this.reads.delete(k);
+    }
+    const promise = this.send<T>("GET", url);
+    this.reads.set(url, { version, at: now, promise });
+    // Never share a failure: the next caller retries.
+    promise.catch(() => {
+      if (this.reads.get(url)?.promise === promise) this.reads.delete(url);
+    });
+    return promise;
   }
 
   /** One page of a list query; filtering, search and slicing run on the server. */
@@ -74,7 +102,7 @@ export class ApiClient {
     const params = toSearchParams(req);
     if (args.length) params.set("args", JSON.stringify(args));
     const qs = params.toString();
-    return this.send<Page<T>>("GET", this.path(resource, action) + (qs ? `?${qs}` : ""));
+    return this.read<Page<T>>(this.path(resource, action) + (qs ? `?${qs}` : ""));
   }
 
   async command<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
@@ -83,8 +111,9 @@ export class ApiClient {
     return out;
   }
 
-  session(): Promise<SessionPayload> {
-    return this.query<SessionPayload>("session", "");
+  /** The signed-in session; `fresh` skips request sharing. */
+  session(fresh = false): Promise<SessionPayload> {
+    return this.read<SessionPayload>(this.path("session", ""), fresh);
   }
 
   resetDemo(): Promise<void> {

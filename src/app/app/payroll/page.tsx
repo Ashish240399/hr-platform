@@ -21,6 +21,7 @@ import { money } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { forDevice } from "@/config/mobile";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 type Tab = "runs" | "mine" | "tax" | "loans" | "settlements";
 
@@ -37,7 +38,7 @@ export default function PayrollPage() {
   const { data: canManage } = useLiveQuery(() => api.payroll.canManage(), [user?.id]);
   const isMobile = useIsMobile();
   const [picked, setTab] = React.useState<Tab>();
-  if (canManage === undefined) return null;
+  if (canManage === undefined) return <PageSkeleton variant="tabs" />;
   const tabs = forDevice("payroll", [
     ...(canManage ? [{ id: "runs" as const, label: "Payroll runs" }] : []),
     { id: "mine" as const, label: "My payslips" },
@@ -69,7 +70,7 @@ function MyPay() {
     const [structure, slips] = await Promise.all([api.payroll.structure(), api.payroll.myPayslips()]);
     return { structure, slips };
   });
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="dashboard" header={false} />;
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       <Section title="Monthly salary structure">
@@ -140,7 +141,7 @@ function Runs() {
     const current = runs.find((r) => r.id === selected) ?? runs[0];
     return { runs, current, slips: current ? await api.payroll.runPayslips(current.id) : [] };
   }, [selected]);
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="table" header={false} />;
   const r = data.current;
 
   return (
@@ -218,7 +219,7 @@ function Tax({ canManage }: { canManage: boolean }) {
     const [comparison, declarations] = await Promise.all([api.payroll.taxComparison(), api.payroll.declarations()]);
     return { comparison, declarations };
   }, [user?.id]);
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="dashboard" header={false} />;
   const c = data.comparison;
   const declared = c?.declared;
   const others = data.declarations.filter((d) => d.userId !== user?.id);

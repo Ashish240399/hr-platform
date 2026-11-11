@@ -8,13 +8,14 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog } from "@/core/modules/catalog";
 import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function ModuleCatalogPage() {
   const { data } = useLiveQuery(async () => {
     const [plans, overview] = await Promise.all([api.platform.plans(), api.platform.overview()]);
     return { plans, overview };
   });
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="table" />;
   return (
     <>
       <PageHeader title="Module catalog" description="Every feature the platform can sell. As platform owner you have access to all of them." />

@@ -36,7 +36,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = React.useCallback(async () => {
     try {
-      setSession(await apiClient.session());
+      setSession(await apiClient.session(true));
       setFailure(undefined);
     } catch (e) {
       setFailure(errorMessage(e));

@@ -19,6 +19,7 @@ import type { Project } from "@/core/domain/types";
 import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function TimesheetsPage() {
   const { user } = useApp();
@@ -34,7 +35,7 @@ export default function TimesheetsPage() {
     const [projects, entries] = await Promise.all([api.timesheets.projects(), api.timesheets.entries()]);
     return { projects, entries };
   }, [user?.id]);
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="table" />;
   const pName = (id: string) => data.projects.find((p) => p.id === id)?.name ?? "—";
   const mine = data.entries.filter((e) => e.userId === user.id);
   const team = data.entries.filter((e) => e.userId !== user.id && e.status !== "draft");

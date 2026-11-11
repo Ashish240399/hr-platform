@@ -19,6 +19,7 @@ import { formatDate, today } from "@/core/infrastructure/dates";
 import { humanize, money } from "@/lib/utils";
 import { api, type UploadedFile } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 const CATS: ExpenseCategory[] = ["travel", "meals", "internet", "equipment", "training", "other"];
 
@@ -34,7 +35,7 @@ export default function ExpensesPage() {
     const [claims, manages, policy] = await Promise.all([api.expenses.claims(), api.employees.isManagerOfAnyone(), api.expenses.policy()]);
     return { claims, manages, policy };
   }, [user?.id]);
-  if (!result || !user) return null;
+  if (!result || !user) return <PageSkeleton variant="table" />;
   const data = result.claims;
   const isFinance = user.role === "finance" || user.role === "hr_admin";
   const isApprover = result.manages || isFinance;

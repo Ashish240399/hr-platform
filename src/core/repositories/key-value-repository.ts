@@ -43,7 +43,7 @@ export class KeyValueRepository<T extends BaseEntity> implements IRepository<T> 
   }
   createMany(data: NewEntity<T>[]): T[] {
     const now = nowIso();
-    const created = data.map((d) => ({ ...d, id: d.id ?? newId(), createdAt: now, updatedAt: now }) as T);
+    const created = data.map((d) => ({ ...d, id: d.id ?? newId("", this.collection), createdAt: now, updatedAt: now }) as T);
     this.save([...this.load(), ...created]);
     return created;
   }

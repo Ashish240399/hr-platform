@@ -6,12 +6,13 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { compactMoney, money } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function AnalyticsPage() {
   const { canAccess } = useApp();
   const { data, error } = useLiveQuery(() => api.analytics.report());
   if (error) return <ErrorState message={error} />;
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="dashboard" />;
   return (
     <>
       <PageHeader title="HR analytics" description="Sections appear for the modules your plan includes." />

@@ -21,6 +21,7 @@ import { humanize } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { forDevice } from "@/config/mobile";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 const PLACEHOLDERS = ["name", "employeeCode", "designation", "department", "location", "joiningDate", "lastWorkingDay", "annualCtc", "manager", "company", "today", "probationEndsAt"];
 type TemplateForm = Pick<LetterTemplate, "name" | "kind" | "body" | "requiresSignature">;
@@ -49,7 +50,7 @@ export default function DocumentsPage() {
     () => (generate?.templateId && generate.userId ? api.documents.previewLetter(generate.templateId, generate.userId) : Promise.resolve(undefined)),
     [generate?.templateId, generate?.userId],
   );
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="table" />;
   const docs = data.documents;
   const company = docs.filter((d) => !d.userId);
   const personal = docs.filter((d) => d.userId);

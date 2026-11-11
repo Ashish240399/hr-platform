@@ -18,6 +18,7 @@ import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 function Stars({ value, onChange }: { value?: number; onChange?: (n: number) => void }) {
   return (
@@ -71,7 +72,7 @@ export default function PerformancePage() {
     ]);
     return { goals, cycles, reviews, isApprover, team, oneOnOnes, feedbackTasks, aboutMe };
   }, [user?.id]);
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="tabs" />;
   const isHr = user.role === "hr_admin";
   const isApprover = data.isApprover;
   const cycleName = (id: string) => data.cycles.find((c) => c.id === id)?.name ?? "";

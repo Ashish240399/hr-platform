@@ -16,6 +16,7 @@ import { usePeople } from "@/hooks/use-people";
 import { formatDate } from "@/core/infrastructure/dates";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function AnnouncementsPage() {
   const { user } = useApp();
@@ -28,7 +29,7 @@ export default function AnnouncementsPage() {
     return { departments, canPost };
   });
   const { data: feed, pager } = usePagedQuery((req) => api.paged.announcements.feed(req), {}, [user?.id]);
-  if (!data || !feed || !user) return null;
+  if (!data || !feed || !user) return <PageSkeleton variant="feed" />;
   const canPost = data.canPost;
   const isHr = user.role === "hr_admin";
   return (

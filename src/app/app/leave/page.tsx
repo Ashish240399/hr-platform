@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { forDevice } from "@/config/mobile";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 type Tab = "mine" | "approvals" | "compoff" | "calendar" | "holidays" | "policies";
 type TypeForm = Omit<LeaveType, "id" | "createdAt" | "updatedAt" | "companyId" | "archived" | "isCompOff">;
@@ -72,7 +73,7 @@ export default function LeavePage() {
     async () => (validRange && applying ? api.leave.countDays(from, to, halfDay) : 0),
     [from, to, halfDay, validRange, applying],
   );
-  if (!data || !user) return null;
+  if (!data || !user) return <PageSkeleton variant="dashboard" />;
   const isApprover = data.isApprover;
   const typeName = (id: string) => data.allTypes.find((x) => x.id === id);
   const mine = data.requests.filter((r) => r.userId === user.id);

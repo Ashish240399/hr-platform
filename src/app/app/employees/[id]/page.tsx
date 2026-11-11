@@ -20,6 +20,7 @@ import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { humanize, money, ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function EmployeeProfile() {
   const { id } = useParams<{ id: string }>();
@@ -48,7 +49,7 @@ export default function EmployeeProfile() {
     return { p, departments, designations, locations, timeline, balances, assets: assets.filter((a) => a.assignedTo === id) };
   }, [id, user?.id, hasLeave, hasAssets]);
   if (error) return <ErrorState message={error} />;
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="detail" />;
   const { p } = data;
   const reports = people.all.filter((u) => u.managerId === id && u.status !== "exited");
   const isHr = user?.role === "hr_admin";

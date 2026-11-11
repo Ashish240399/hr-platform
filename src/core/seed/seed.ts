@@ -1,4 +1,5 @@
 import type { Company, ID, ModuleId, User } from "../domain/types";
+import { withDeterministicIds } from "../infrastructure/ids";
 import { daysInMonth, monthKey, shiftDays, today, weekday } from "../infrastructure/dates";
 import type { KeyValueStore } from "../infrastructure/kv-store";
 import { DEFAULT_PLANS, ModuleCatalog } from "../modules/catalog";
@@ -23,7 +24,8 @@ function rng(seed: number) {
 
 export function ensureSeeded(repos: RepositoryFactory, store: KeyValueStore, passwords: PasswordHasher) {
   if (store.get("seedVersion") === SEED_VERSION) return;
-  seed(repos, passwords.hash(DEMO_PASSWORD));
+  const demoHash = passwords.hash(DEMO_PASSWORD);
+  withDeterministicIds(`peoplix-seed-${SEED_VERSION}`, () => seed(repos, demoHash));
   store.set("seedVersion", SEED_VERSION);
 }
 

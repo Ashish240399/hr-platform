@@ -19,6 +19,7 @@ import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 import { useIsMobile } from "@/hooks/use-is-mobile";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function EmployeesPage() {
   const { user } = useApp();
@@ -43,7 +44,7 @@ export default function EmployeesPage() {
     { q: search, searchIn: ["name", "email", "employeeCode"], filter: dept ? { departmentId: dept } : undefined },
     [showExited, search, dept],
   );
-  if (!data || !people) return null;
+  if (!data || !people) return <PageSkeleton variant="table" />;
   const isHr = user?.role === "hr_admin";
   const deptName = (id?: string) => data.departments.find((d) => d.id === id)?.name ?? "—";
   const desigName = (id?: string) => data.designations.find((d) => d.id === id)?.name ?? "—";

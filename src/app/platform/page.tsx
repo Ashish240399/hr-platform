@@ -10,10 +10,11 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { ModuleCatalog } from "@/core/modules/catalog";
 import { money } from "@/lib/utils";
 import { api } from "@/lib/api/client";
+import { PageSkeleton } from "@/components/shared/page-skeleton";
 
 export default function PlatformOverview() {
   const { data } = useLiveQuery(() => api.platform.overview());
-  if (!data) return null;
+  if (!data) return <PageSkeleton variant="dashboard" />;
   return (
     <>
       <PageHeader title="Platform overview" description="All companies, plans and module adoption." />
