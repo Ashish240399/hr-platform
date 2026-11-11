@@ -23,6 +23,8 @@ export const TENANT_COLLECTIONS: CollectionName[] = [
   "leaveRequests", "holidays", "projects", "timesheets", "payrollRuns", "payslips", "expenses",
   "goals", "reviewCycles", "reviews", "praise", "jobs", "candidates", "checklists", "separations",
   "assets", "announcements", "documents", "tickets", "notifications", "audit",
+  "employmentEvents", "shifts", "compOffs", "taxDeclarations", "loans", "settlements", "oneOnOnes",
+  "feedback", "interviews", "letterTemplates", "files",
 ];
 
 export const DEFAULT_SETTINGS: CompanySettings = {
@@ -222,7 +224,7 @@ export class PlatformService {
       companyId: company.id,
       name: data.adminName,
       email: adminEmail,
-      password: temporaryPassword,
+      password: this.ctx.passwords.hash(temporaryPassword),
       role: "hr_admin",
       status: "invited",
       mustChangePassword: true,
@@ -236,8 +238,9 @@ export class PlatformService {
     this.ctx.repo("leaveTypes").createMany([
       { companyId: cid, name: "Casual Leave", code: "CL", annualQuota: 12, paid: true, carryForward: false, color: "#6366f1" },
       { companyId: cid, name: "Sick Leave", code: "SL", annualQuota: 8, paid: true, carryForward: false, color: "#ef4444" },
-      { companyId: cid, name: "Earned Leave", code: "EL", annualQuota: 15, paid: true, carryForward: true, color: "#10b981" },
+      { companyId: cid, name: "Earned Leave", code: "EL", annualQuota: 15, paid: true, carryForward: true, color: "#10b981", carryForwardLimit: 30, encashable: true },
       { companyId: cid, name: "Unpaid Leave", code: "LOP", annualQuota: 365, paid: false, carryForward: false, color: "#64748b" },
+      { companyId: cid, name: "Comp Off", code: "CO", annualQuota: 0, paid: true, carryForward: false, color: "#f59e0b", isCompOff: true },
     ]);
     this.ctx.repo("departments").createMany([
       { companyId: cid, name: "Human Resources", code: "HR", headId: admin.id },

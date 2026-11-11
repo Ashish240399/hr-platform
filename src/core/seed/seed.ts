@@ -5,9 +5,12 @@ import { DEFAULT_PLANS, ModuleCatalog } from "../modules/catalog";
 import type { RepositoryFactory } from "../repositories/key-value-repository";
 import { computeSalary } from "../services/money";
 import { DEFAULT_SETTINGS } from "../services/platform";
+import type { PasswordHasher } from "../infrastructure/password-hasher";
+import { DEMO_PASSWORD } from "./personas";
+
+export { DEMO_PASSWORD, DEMO_PERSONAS } from "./personas";
 
 export const SEED_VERSION = "1";
-export const DEMO_PASSWORD = "demo1234";
 
 /** Deterministic pseudo-random numbers so the demo looks the same every time. */
 function rng(seed: number) {
@@ -18,24 +21,13 @@ function rng(seed: number) {
   };
 }
 
-export const DEMO_PERSONAS = [
-  { email: "owner@peoplix.app", label: "Platform owner", description: "Onboard companies, edit plans, toggle modules" },
-  { email: "hr@acme.test", label: "HR admin · Acme", description: "Enterprise plan, every module" },
-  { email: "manager@acme.test", label: "Manager · Acme", description: "Approve leave, reviews, timesheets" },
-  { email: "employee@acme.test", label: "Employee · Acme", description: "Self-service: clock in, leave, payslips" },
-  { email: "finance@acme.test", label: "Finance · Acme", description: "Payroll runs and reimbursements" },
-  { email: "recruiter@acme.test", label: "Recruiter · Acme", description: "Openings and candidate pipeline" },
-  { email: "hr@brightside.test", label: "HR admin · Brightside", description: "Growth plan (no hiring, no analytics)" },
-  { email: "hr@nimbus.test", label: "HR admin · Nimbus", description: "Starter plan on trial" },
-] as const;
-
-export function ensureSeeded(repos: RepositoryFactory, store: KeyValueStore) {
+export function ensureSeeded(repos: RepositoryFactory, store: KeyValueStore, passwords: PasswordHasher) {
   if (store.get("seedVersion") === SEED_VERSION) return;
-  seed(repos);
+  seed(repos, passwords.hash(DEMO_PASSWORD));
   store.set("seedVersion", SEED_VERSION);
 }
 
-function seed(repos: RepositoryFactory) {
+function seed(repos: RepositoryFactory, demoHash: string) {
   const r = rng(42);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
   const t = today();
@@ -46,7 +38,7 @@ function seed(repos: RepositoryFactory) {
   repos.get("users").create({
     name: "Priya Platform",
     email: "owner@peoplix.app",
-    password: DEMO_PASSWORD,
+    password: demoHash,
     role: "super_admin",
     status: "active",
   });
@@ -70,7 +62,7 @@ function seed(repos: RepositoryFactory) {
   const nimbus = makeCompany({ name: "Nimbus Labs", slug: "nimbus", planId: "starter", template: "startup", status: "trial", trialEndsAt: shiftDays(t, 9) });
 
   for (const company of [acme, bright, nimbus]) {
-    seedCompany(repos, company, r, pick, t, year);
+    seedCompany(repos, company, r, pick, t, year, demoHash);
   }
 }
 
@@ -84,6 +76,7 @@ function seedCompany(
   pick: <T>(xs: readonly T[]) => T,
   t: string,
   year: string,
+  demoHash: string,
 ) {
   const cid = company.id;
   const isAcme = company.slug === "acme";
@@ -105,7 +98,11 @@ function seedCompany(
   );
   const locs = repos.get("locations").createMany(
     (isAcme ? [["Bengaluru HQ", "Bengaluru"], ["Pune Office", "Pune"]] : [["Head Office", company.slug === "brightside" ? "Mumbai" : "Hyderabad"]]).map(
-      ([name, city]) => ({ companyId: cid, name, city, country: "India" }),
+      ([name, city]) => ({
+        companyId: cid, name, city, country: "India",
+        // Demo geo-fence on the Pune office (Hinjewadi), 500 m.
+        ...(name === "Pune Office" ? { latitude: 18.5913, longitude: 73.7389, radiusMeters: 500 } : {}),
+      }),
     ),
   );
   const dept = (code: string) => depts.find((d) => d.code === code)?.id ?? depts[0].id;
@@ -115,7 +112,7 @@ function seedCompany(
   const add = (u: Partial<User> & Pick<User, "name" | "email" | "role">) => {
     const created = repos.get("users").create({
       companyId: cid,
-      password: DEMO_PASSWORD,
+      password: demoHash,
       status: "active",
       employeeCode: `EMP${String(users.length + 1).padStart(3, "0")}`,
       employmentType: "full_time",
@@ -169,12 +166,19 @@ function seedCompany(
   repos.get("users").update(joiner.id, { joiningDate: shiftDays(t, -3), probationEndsAt: shiftDays(t, 177) });
   if (!employee) employee = users.find((u) => u.role === "employee");
 
+  if (isAcme)
+    repos.get("shifts").createMany([
+      { companyId: cid, name: "Morning", start: "07:00", end: "15:30", graceMinutes: 10, color: "#f59e0b" },
+      { companyId: cid, name: "Night", start: "21:00", end: "06:00", graceMinutes: 15, color: "#6366f1" },
+    ]);
+
   /* --------------------------- leave --------------------------- */
   const leaveTypes = repos.get("leaveTypes").createMany([
     { companyId: cid, name: "Casual Leave", code: "CL", annualQuota: 12, paid: true, carryForward: false, color: "#6366f1" },
     { companyId: cid, name: "Sick Leave", code: "SL", annualQuota: 8, paid: true, carryForward: false, color: "#ef4444" },
-    { companyId: cid, name: "Earned Leave", code: "EL", annualQuota: 15, paid: true, carryForward: true, color: "#10b981" },
+    { companyId: cid, name: "Earned Leave", code: "EL", annualQuota: 15, paid: true, carryForward: true, color: "#10b981", accrual: "monthly", carryForwardLimit: 30, encashable: true },
     { companyId: cid, name: "Unpaid Leave", code: "LOP", annualQuota: 365, paid: false, carryForward: false, color: "#64748b" },
+    { companyId: cid, name: "Comp Off", code: "CO", annualQuota: 0, paid: true, carryForward: false, color: "#f59e0b", isCompOff: true },
   ]);
   repos.get("holidays").createMany(
     [

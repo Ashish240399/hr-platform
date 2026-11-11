@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { conflict, forbidden, limitError, validation } from "../domain/errors";
+import { CANDIDATE_STAGES } from "../domain/constants";
 import type {
   Candidate,
   CandidateStage,
   ChecklistKind,
   ChecklistTask,
+  Feedback,
   Goal,
+  Interview,
   JobOpening,
+  OneOnOne,
   PerformanceReview,
   Praise,
   ReviewCycle,
@@ -14,6 +18,7 @@ import type {
   User,
 } from "../domain/types";
 import { shiftDays, today } from "../infrastructure/dates";
+import { nowIso } from "../infrastructure/ids";
 import { generateTempPassword } from "./auth";
 import { parse, TenantService } from "./base";
 import type { ServiceContext } from "./context";
@@ -82,9 +87,17 @@ export class PerformanceService extends TenantService {
     return actor.role === "hr_admin" ? all : all.filter((c) => c.status !== "draft");
   }
 
-  createCycle(input: { name: string; periodStart: string; periodEnd: string }): ReviewCycle {
+  createCycle(input: { name: string; periodStart: string; periodEnd: string; questions?: string[] }): ReviewCycle {
     this.requireHr();
-    const data = parse(z.object({ name: z.string().trim().min(3).max(60), periodStart: isoDate, periodEnd: isoDate }), input);
+    const data = parse(
+      z.object({
+        name: z.string().trim().min(3).max(60),
+        periodStart: isoDate,
+        periodEnd: isoDate,
+        questions: z.array(z.string().trim().min(5, "Each question needs at least 5 characters").max(200)).max(10).default([]),
+      }),
+      input,
+    );
     if (data.periodEnd <= data.periodStart) throw validation("The period must end after it starts");
     return this.insert("reviewCycles", { ...data, status: "draft" });
   }
@@ -152,26 +165,162 @@ export class PerformanceService extends TenantService {
     return review;
   }
 
-  submitSelf(id: string, input: { rating: number; comment: string }): PerformanceReview {
+  /** Answers must match the cycle's questions. */
+  private answers(review: PerformanceReview, answers: string[] | undefined): string[] | undefined {
+    const questions = this.get("reviewCycles", review.cycleId).questions ?? [];
+    if (!questions.length) return undefined;
+    const list = (answers ?? []).map((a) => String(a ?? "").trim());
+    if (list.length !== questions.length || list.some((a) => a.length < 2)) throw validation("Answer every question");
+    if (list.some((a) => a.length > 2000)) throw validation("Answers are limited to 2000 characters");
+    return list;
+  }
+
+  submitSelf(id: string, input: { rating: number; comment: string; answers?: string[] }): PerformanceReview {
     const actor = this.guard();
     const review = this.activeReview(id);
     if (review.userId !== actor.id) throw forbidden();
     if (review.status !== "pending_self") throw conflict("Your self review is already submitted");
     const data = parse(z.object({ rating, comment: z.string().trim().min(10, "Write a few sentences").max(2000) }), input);
-    const updated = this.patch("reviews", id, { selfRating: data.rating, selfComment: data.comment, status: "pending_manager" });
+    const selfAnswers = this.answers(review, input.answers);
+    const updated = this.patch("reviews", id, { selfRating: data.rating, selfComment: data.comment, selfAnswers, status: "pending_manager" });
     if (review.reviewerId) this.notify(review.reviewerId, "Review ready", `${actor.name} submitted their self review`, "/app/performance");
     return updated;
   }
 
-  submitManager(id: string, input: { rating: number; comment: string }): PerformanceReview {
+  submitManager(id: string, input: { rating: number; comment: string; answers?: string[] }): PerformanceReview {
     const actor = this.guard();
     const review = this.activeReview(id);
     if (review.userId === actor.id || !this.access.canApproveFor(review.userId, actor)) throw forbidden();
     if (review.status !== "pending_manager") throw conflict(review.status === "pending_self" ? "Waiting for the self review" : "This review is already complete");
     const data = parse(z.object({ rating, comment: z.string().trim().min(10, "Write a few sentences").max(2000) }), input);
+    const managerAnswers = this.answers(review, input.answers);
     return this.patch("reviews", id, {
-      managerRating: data.rating, managerComment: data.comment, finalRating: data.rating, reviewerId: actor.id, status: "completed",
+      managerRating: data.rating, managerComment: data.comment, managerAnswers, finalRating: data.rating, reviewerId: actor.id, status: "completed",
     });
+  }
+
+  /* 1:1 meetings -------------------------------------------------------- */
+
+  /** Meetings the caller is part of (HR sees all). */
+  oneOnOnes(): OneOnOne[] {
+    const actor = this.guard();
+    const all = this.list("oneOnOnes").sort((a, b) => b.date.localeCompare(a.date));
+    return actor.role === "hr_admin" ? all : all.filter((m) => m.managerId === actor.id || m.userId === actor.id);
+  }
+
+  scheduleOneOnOne(input: { userId: string; date: string; agenda: string }): OneOnOne {
+    const actor = this.guard();
+    const data = parse(z.object({ userId: z.string().min(1, "Pick a team member"), date: isoDate, agenda: z.string().trim().max(2000).default("") }), input);
+    if (data.userId === actor.id) throw validation("Pick someone else");
+    if (!this.access.canApproveFor(data.userId, actor)) throw forbidden("You can schedule 1:1s with your reports");
+    const meeting = this.insert("oneOnOnes", { ...data, managerId: actor.id, notes: "", actionItems: [], status: "scheduled" });
+    this.notify(data.userId, "1:1 scheduled", `${actor.name} scheduled a 1:1 on ${data.date}`, "/app/performance");
+    return meeting;
+  }
+
+  /** Both participants edit the shared agenda, notes and action items. */
+  updateOneOnOne(id: string, patch: { agenda?: string; notes?: string; actionItems?: { text: string; done: boolean }[]; date?: string }): OneOnOne {
+    const actor = this.guard();
+    const m = this.get("oneOnOnes", id);
+    if (m.managerId !== actor.id && m.userId !== actor.id) throw forbidden();
+    if (m.status === "cancelled") throw conflict("This meeting was cancelled");
+    const data = parse(
+      z.object({
+        agenda: z.string().trim().max(2000).optional(),
+        notes: z.string().trim().max(5000).optional(),
+        date: isoDate.optional(),
+        actionItems: z.array(z.object({ text: z.string().trim().min(1).max(200), done: z.boolean() })).max(30).optional(),
+      }),
+      patch,
+    );
+    return this.patch("oneOnOnes", id, data);
+  }
+
+  completeOneOnOne(id: string): OneOnOne {
+    const actor = this.guard();
+    const m = this.get("oneOnOnes", id);
+    if (m.managerId !== actor.id) throw forbidden("The manager completes the meeting");
+    if (m.status !== "scheduled") throw conflict("This meeting is already closed");
+    return this.patch("oneOnOnes", id, { status: "completed" });
+  }
+
+  cancelOneOnOne(id: string): OneOnOne {
+    const actor = this.guard();
+    const m = this.get("oneOnOnes", id);
+    if (m.managerId !== actor.id && m.userId !== actor.id) throw forbidden();
+    if (m.status !== "scheduled") throw conflict("This meeting is already closed");
+    const updated = this.patch("oneOnOnes", id, { status: "cancelled" });
+    this.notify(actor.id === m.managerId ? m.userId : m.managerId, "1:1 cancelled", `The 1:1 on ${m.date} was cancelled`, "/app/performance");
+    return updated;
+  }
+
+  /* 360° feedback ------------------------------------------------------- */
+
+  /** Requests feedback about `subjectId` (self, their manager or HR may ask). */
+  requestFeedback(input: { subjectId: string; reviewerIds: string[]; message?: string; anonymous?: boolean; cycleId?: string }): Feedback[] {
+    const actor = this.guard();
+    const data = parse(
+      z.object({
+        subjectId: z.string().min(1),
+        reviewerIds: z.array(z.string()).min(1, "Pick at least one reviewer").max(10),
+        message: z.string().trim().max(500).optional(),
+        anonymous: z.boolean().default(false),
+        cycleId: z.string().optional().transform((v) => v || undefined),
+      }),
+      input,
+    );
+    if (data.subjectId !== actor.id && !this.access.canApproveFor(data.subjectId, actor)) throw forbidden();
+    const subject = this.ctx.repo("users").findById(data.subjectId);
+    if (!subject || subject.companyId !== this.ctx.companyId()) throw validation("Employee not found");
+    const created: Feedback[] = [];
+    for (const reviewerId of new Set(data.reviewerIds)) {
+      if (reviewerId === data.subjectId) continue;
+      const reviewer = this.ctx.repo("users").findById(reviewerId);
+      if (!reviewer || reviewer.companyId !== this.ctx.companyId() || reviewer.status === "exited") throw validation("Reviewer not found");
+      if (this.list("feedback", { subjectId: data.subjectId, reviewerId, status: "requested" }).length) continue;
+      created.push(this.insert("feedback", { ...data, reviewerId, requestedBy: actor.id, status: "requested" }));
+      this.notify(reviewerId, "Feedback requested", `${actor.name} asked for your feedback on ${subject.name}`, "/app/performance");
+    }
+    if (!created.length) throw conflict("Those reviewers already have an open request");
+    return created;
+  }
+
+  /** Requests waiting for the caller, plus feedback the caller gave. */
+  myFeedbackTasks(): Feedback[] {
+    const actor = this.guard();
+    return this.list("feedback", { reviewerId: actor.id }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  /**
+   * Feedback about someone. The subject sees submitted feedback (anonymous
+   * reviewers hidden); their managers and HR see everything.
+   */
+  feedbackAbout(subjectId: string): Feedback[] {
+    const actor = this.guard();
+    const all = this.list("feedback", { subjectId }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (subjectId === actor.id)
+      return all.filter((f) => f.status === "submitted").map((f) => (f.anonymous ? { ...f, reviewerId: "", requestedBy: "" } : f));
+    if (!this.access.canApproveFor(subjectId, actor)) throw forbidden();
+    return all;
+  }
+
+  giveFeedback(id: string, input: { rating: number; strengths: string; improvements: string }): Feedback {
+    const actor = this.guard();
+    const f = this.get("feedback", id);
+    if (f.reviewerId !== actor.id) throw forbidden();
+    if (f.status !== "requested") throw conflict("This feedback is already closed");
+    const data = parse(z.object({ rating, strengths: z.string().trim().min(10, "Describe at least one strength").max(2000), improvements: z.string().trim().min(10, "Suggest at least one improvement").max(2000) }), input);
+    const updated = this.patch("feedback", id, { ...data, status: "submitted" });
+    this.notify(f.requestedBy, "Feedback received", f.anonymous ? "Anonymous feedback was submitted" : `${actor.name} submitted feedback`, "/app/performance");
+    return updated;
+  }
+
+  declineFeedback(id: string): Feedback {
+    const actor = this.guard();
+    const f = this.get("feedback", id);
+    if (f.reviewerId !== actor.id) throw forbidden();
+    if (f.status !== "requested") throw conflict("This feedback is already closed");
+    return this.patch("feedback", id, { status: "declined" });
   }
 }
 
@@ -242,9 +391,20 @@ const candidateSchema = z.object({
   source: z.enum(["careers_page", "referral", "linkedin", "agency", "other"]).default("other"),
   expectedCtc: z.number().min(0).optional(),
   notes: z.string().trim().max(1000).optional(),
+  resumeFileId: z.string().optional().transform((v) => v || undefined),
+  coverNote: z.string().trim().max(2000).optional(),
+});
+const interviewSchema = z.object({
+  candidateId: z.string().min(1),
+  interviewerIds: z.array(z.string()).min(1, "Add at least one interviewer").max(6),
+  scheduledAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/, "Pick a date and time"),
+  durationMinutes: z.number().int().min(15).max(480).default(45),
+  mode: z.enum(["video", "phone", "onsite"]).default("video"),
+  where: z.string().trim().max(300).default(""),
+  round: z.string().trim().min(2).max(60).default("Technical"),
 });
 
-export const CANDIDATE_STAGES: CandidateStage[] = ["applied", "screening", "interview", "offer", "hired", "rejected"];
+export { CANDIDATE_STAGES } from "../domain/constants";
 
 export class RecruitmentService extends TenantService {
   constructor(ctx: ServiceContext) {
@@ -298,7 +458,74 @@ export class RecruitmentService extends TenantService {
     if (job.status !== "open") throw validation("This opening is not accepting candidates");
     const email = data.email.toLowerCase();
     if (this.list("candidates", { jobId: job.id }).some((c) => c.email === email)) throw conflict("This candidate already applied to this opening");
+    if (data.resumeFileId) {
+      const file = this.ctx.repo("files").findById(data.resumeFileId);
+      if (!file || file.companyId !== this.ctx.companyId() || file.purpose !== "resume") throw validation("Upload the resume again");
+    }
     return this.insert("candidates", { ...data, email, stage: "applied" });
+  }
+
+  /* Interviews ---------------------------------------------------------- */
+
+  /** Recruiters see all; others see interviews they take or for their openings. */
+  interviews(candidateId?: string): Interview[] {
+    const actor = this.guard();
+    const jobIds = new Set(this.jobs().map((j) => j.id));
+    return this.list("interviews", candidateId ? { candidateId } : {})
+      .filter((i) => this.isRecruiter(actor) || jobIds.has(i.jobId) || i.interviewerIds.includes(actor.id))
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+  }
+
+  scheduleInterview(input: z.input<typeof interviewSchema>): Interview {
+    this.requireRecruiter();
+    const data = parse(interviewSchema, input);
+    const c = this.get("candidates", data.candidateId);
+    if (c.stage === "hired" || c.stage === "rejected") throw validation("This candidate is no longer in the pipeline");
+    if (data.scheduledAt < nowIso().slice(0, 16)) throw validation("Pick a time in the future");
+    const job = this.get("jobs", c.jobId);
+    const interviewers = [...new Set(data.interviewerIds)].map((id) => {
+      const u = this.ctx.repo("users").findById(id);
+      if (!u || u.companyId !== this.ctx.companyId() || u.status === "exited") throw validation("Interviewer not found");
+      return u;
+    });
+    const interview = this.insert("interviews", { ...data, interviewerIds: interviewers.map((u) => u.id), jobId: job.id, status: "scheduled", scorecards: [] });
+    if (c.stage === "applied" || c.stage === "screening") this.patch("candidates", c.id, { stage: "interview" });
+    const when = data.scheduledAt.replace("T", " ").slice(0, 16);
+    const base = { job: job.title, round: data.round, when, minutes: data.durationMinutes, mode: data.mode, where: data.where };
+    this.ctx.queueEmail(c.email, this.ctx.emails.interviewInvite({ ...base, name: c.name, forInterviewer: false }), this.ctx.companyId());
+    for (const u of interviewers) {
+      this.ctx.repo("notifications").create({ companyId: this.ctx.companyId(), userId: u.id, title: "Interview scheduled", body: `${c.name} · ${job.title} · ${when}`, link: "/app/recruitment", read: false });
+      this.ctx.queueEmail(u.email, this.ctx.emails.interviewInvite({ ...base, name: c.name, forInterviewer: true }), this.ctx.companyId());
+    }
+    this.ctx.emit("notifications", "create");
+    return interview;
+  }
+
+  cancelInterview(id: string): Interview {
+    this.requireRecruiter();
+    const i = this.get("interviews", id);
+    if (i.status !== "scheduled") throw conflict("This interview is already closed");
+    return this.patch("interviews", id, { status: "cancelled" });
+  }
+
+  /** Interviewer's structured feedback; the interview completes when all have submitted. */
+  submitScorecard(id: string, input: { rating: number; recommendation: "strong_yes" | "yes" | "no" | "strong_no"; notes: string }): Interview {
+    const actor = this.guard();
+    const i = this.get("interviews", id);
+    if (!i.interviewerIds.includes(actor.id)) throw forbidden("Only the interviewers can submit a scorecard");
+    if (i.status === "cancelled") throw conflict("This interview was cancelled");
+    if (i.scorecards.some((s) => s.interviewerId === actor.id)) throw conflict("You already submitted your scorecard");
+    const data = parse(z.object({ rating, recommendation: z.enum(["strong_yes", "yes", "no", "strong_no"]), notes: z.string().trim().min(10, "Add a few notes").max(3000) }), input);
+    const scorecards = [...i.scorecards, { ...data, interviewerId: actor.id, submittedAt: nowIso() }];
+    const done = i.interviewerIds.every((id2) => scorecards.some((s) => s.interviewerId === id2));
+    const updated = this.patch("interviews", id, { scorecards, status: done ? "completed" : i.status });
+    if (done) {
+      const c = this.get("candidates", i.candidateId);
+      const job = this.get("jobs", i.jobId);
+      const recruiters = this.access.companyUsers().filter((u) => u.role === "recruiter" || u.role === "hr_admin").map((u) => u.id);
+      this.notifyMany([...recruiters, ...(job.hiringManagerId ? [job.hiringManagerId] : [])], "Interview feedback complete", `${c.name} · ${i.round}`, "/app/recruitment");
+    }
+    return updated;
   }
 
   /** Hiring managers may rate and annotate; only recruiters move stages. */
@@ -338,7 +565,7 @@ export class RecruitmentService extends TenantService {
       name: c.name,
       email: c.email,
       phone: c.phone,
-      password: temporaryPassword,
+      password: this.ctx.passwords.hash(temporaryPassword),
       role: "employee",
       status: "invited",
       mustChangePassword: true,
@@ -351,6 +578,15 @@ export class RecruitmentService extends TenantService {
       annualCtc: input.annualCtc ?? c.expectedCtc,
     });
     this.ctx.emit("users", "create", user.id);
+    this.ctx.repo("employmentEvents").create({ companyId: this.ctx.companyId(), userId: user.id, type: "joined", effectiveDate: input.joiningDate, details: `Hired for ${job.title}`, byId: this.ctx.actor()?.id });
+    this.ctx.queueEmail(user.email, this.ctx.emails.welcome(user.name, this.ctx.company()!.name, user.email, temporaryPassword), user.companyId);
+    // Pre-boarding: create the onboarding checklist straight away when the module is on.
+    if (this.ctx.effectiveModules().includes("onboarding"))
+      this.ctx.repo("checklists").createMany(
+        DEFAULT_TASKS.onboarding.map((t) => ({
+          companyId: this.ctx.companyId(), userId: user.id, kind: "onboarding" as const, title: t.title, owner: t.owner, dueDate: shiftDays(input.joiningDate, t.offset), done: false,
+        })),
+      );
     this.audit("recruitment.hire", "candidates", `Hired ${c.name} for ${job.title}`, id);
     const candidate = this.patch("candidates", id, { stage: "hired", hiredUserId: user.id });
     const hiredCount = this.list("candidates", { jobId: job.id, stage: "hired" }).length;
@@ -502,9 +738,31 @@ export class LifecycleService extends TenantService {
     const open = this.list("checklists", { userId: sep.userId, kind: "offboarding", done: false }).length;
     if (open) throw validation(`${open} exit task(s) are still open`);
     if (this.list("assets", { assignedTo: sep.userId }).length) throw validation("Company assets are still assigned to this employee");
-    this.ctx.repo("users").update(sep.userId, { status: "exited" });
+    this.ctx.repo("users").update(sep.userId, { status: "exited", delegation: undefined });
     this.ctx.emit("users", "update", sep.userId);
+    this.ctx.repo("employmentEvents").create({ companyId: this.ctx.companyId(), userId: sep.userId, type: "exit", effectiveDate: sep.lastWorkingDay, details: `Exit (${sep.type})`, byId: this.ctx.actor()?.id });
     this.audit("separation.complete", "separations", "Exit completed; account deactivated", id);
     return this.patch("separations", id, { status: "completed" });
+  }
+
+  /** The leaving employee's exit interview (once, while on notice). */
+  submitExitInterview(id: string, input: Omit<NonNullable<Separation["exitInterview"]>, "at">): Separation {
+    const actor = this.guard();
+    const sep = this.get("separations", id);
+    if (sep.userId !== actor.id) throw forbidden();
+    if (sep.status !== "approved") throw conflict("The exit interview opens after your resignation is accepted");
+    if (sep.exitInterview) throw conflict("You already submitted your exit interview");
+    const data = parse(
+      z.object({
+        primaryReason: z.enum(["compensation", "growth", "manager", "work_life", "relocation", "higher_studies", "other"]),
+        wouldRejoin: z.boolean(),
+        rating: z.number().int().min(1).max(5),
+        feedback: z.string().trim().min(10, "Tell us a little more").max(3000),
+      }),
+      input,
+    );
+    const updated = this.patch("separations", id, { exitInterview: { ...data, at: nowIso() } });
+    this.notifyMany(this.access.companyUsers().filter((u) => u.role === "hr_admin").map((u) => u.id), "Exit interview submitted", `${actor.name} completed their exit interview`, "/app/onboarding");
+    return updated;
   }
 }

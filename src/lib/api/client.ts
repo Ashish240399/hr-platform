@@ -1,5 +1,20 @@
 import { API_CONTRACT, type ApiContract, type ApiEnvelope, type ResourceName, type SessionPayload } from "@/api/contract";
 import type { ServiceContainer } from "@/core/container";
+import type { FilePurpose } from "@/core/domain/types";
+import type { PublicJob } from "@/core/services/careers";
+
+export interface UploadedFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  purpose: FilePurpose;
+}
+
+export interface PublicJobsPayload {
+  company: { name: string; industry: string; country: string };
+  jobs: PublicJob[];
+}
 
 /** Error returned by the API; `code` mirrors the server's domain error codes. */
 export class ApiError extends Error {
@@ -67,19 +82,55 @@ export class ApiClient {
     return this.command<void>("system", "reset");
   }
 
+  /** Uploads a file; returns its id to attach to a record (receipt, photo, document, resume …). */
+  async upload(file: File, purpose: FilePurpose, subjectUserId?: string): Promise<UploadedFile> {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("purpose", purpose);
+    if (subjectUserId) form.set("subjectUserId", subjectUserId);
+    return this.send<UploadedFile>("POST", this.path("files", "upload"), form);
+  }
+
+  removeFile(id: string): Promise<void> {
+    return this.command<void>("files", "remove", [id]);
+  }
+
+  /** URL that downloads (or, with inline, displays) a stored file; the session cookie authorises it. */
+  fileUrl(id: string, inline = false): string {
+    return `${this.path("files", "download")}?args=${encodeURIComponent(JSON.stringify(inline ? [id, true] : [id]))}`;
+  }
+
+  /** URL that downloads a report export. */
+  exportUrl(dataset: string, params: Record<string, string | undefined> = {}, format = "csv"): string {
+    return `${this.path("exports", "download")}?args=${encodeURIComponent(JSON.stringify([dataset, params, format]))}`;
+  }
+
+  /** Careers site (no sign-in). */
+  publicJobs(slug: string): Promise<PublicJobsPayload> {
+    return this.query<PublicJobsPayload>("public", "jobs", [slug]);
+  }
+
+  applyForJob(fields: Record<string, string>, resume?: File): Promise<{ received: true }> {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    if (resume) form.set("resume", resume);
+    return this.send("POST", this.path("public", "apply"), form);
+  }
+
   private path(resource: string, action: string) {
     return [this.baseUrl, resource, action].filter(Boolean).map((p, i) => (i === 0 ? p : encodeURIComponent(p))).join("/");
   }
 
   private async send<T>(method: "GET" | "POST", url: string, body?: unknown): Promise<T> {
     let res: Response;
+    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
     try {
       res = await fetch(url, {
         method,
         credentials: "same-origin",
         cache: "no-store",
-        headers: body === undefined ? undefined : { "content-type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: body === undefined || multipart ? undefined : { "content-type": "application/json" },
+        body: body === undefined ? undefined : multipart ? (body as FormData) : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(0, "NETWORK", "Can't reach the server. Check your connection and try again.");

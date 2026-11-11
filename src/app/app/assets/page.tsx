@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Table, Td } from "@/components/ui/misc";
 import { useAction } from "@/hooks/use-action";
+import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { Asset } from "@/core/domain/types";
@@ -30,7 +31,7 @@ export default function AssetsPage() {
 
   return (
     <>
-      <PageHeader title="Assets" description={isHr ? "Company equipment and who has it." : "Equipment assigned to you and your team."} actions={isHr && <Button onClick={() => setEdit({ name: "", type: "laptop", serialNo: "", value: "" })}><Plus /> Add asset</Button>} />
+      <PageHeader title="Assets" description={isHr ? "Company equipment and who has it." : "Equipment assigned to you and your team."} actions={isHr && <><ExportButton dataset="assets" label="Export" size="md" /><Button onClick={() => setEdit({ name: "", type: "laptop", serialNo: "", value: "" })}><Plus /> Add asset</Button></>} />
       {isHr && (
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Total" value={data.length} hint={money(data.reduce((s, a) => s + a.value, 0))} />

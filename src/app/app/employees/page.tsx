@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Upload } from "lucide-react";
 import { EmptyState, PageHeader, TempPasswordDialog } from "@/components/shared";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form";
 import { Avatar, Table, Td } from "@/components/ui/misc";
 import { EmployeeDialog } from "@/components/workspace/employee-form";
+import { ImportEmployeesDialog } from "@/components/workspace/import-employees";
+import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
@@ -22,6 +24,7 @@ export default function EmployeesPage() {
   const [showExited, setShowExited] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const [created, setCreated] = React.useState<{ password: string; email: string }>();
+  const [importing, setImporting] = React.useState(false);
   const { data } = useLiveQuery(async () => {
     const [people, departments, designations, seats] = await Promise.all([
       api.employees.directory(showExited),
@@ -42,7 +45,11 @@ export default function EmployeesPage() {
       <PageHeader
         title="Employees"
         description={`${data.seats.used} of ${data.seats.limit} seats used`}
-        actions={isHr && <Button onClick={() => setAdding(true)} disabled={data.seats.remaining === 0}><Plus /> Add employee</Button>}
+        actions={<>
+          <ExportButton dataset="employees" label="Export" size="md" />
+          {isHr && <Button variant="outline" onClick={() => setImporting(true)}><Upload /> Import CSV</Button>}
+          {isHr && <Button onClick={() => setAdding(true)} disabled={data.seats.remaining === 0}><Plus /> Add employee</Button>}
+        </>}
       />
       <div className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -64,7 +71,7 @@ export default function EmployeesPage() {
                   <tr key={p.id} className="hover:bg-muted/50">
                     <Td>
                       <Link href={`/app/employees/${p.id}`} className="flex items-center gap-3">
-                        <Avatar name={p.name} className="size-8" />
+                        <Avatar name={p.name} photoFileId={p.photoFileId} className="size-8" />
                         <span><span className="block font-medium hover:underline">{p.name}</span><span className="block text-xs text-muted-foreground">{p.email}</span></span>
                       </Link>
                     </Td>
@@ -81,7 +88,7 @@ export default function EmployeesPage() {
               {list.map((p) => (
                 <li key={p.id}>
                   <Link href={`/app/employees/${p.id}`} className="flex items-center gap-3 px-4 py-3">
-                    <Avatar name={p.name} />
+                    <Avatar name={p.name} photoFileId={p.photoFileId} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{p.name}</p>
                       <p className="truncate text-xs text-muted-foreground">{desigName(p.designationId)} · {deptName(p.departmentId)}</p>
@@ -96,6 +103,7 @@ export default function EmployeesPage() {
       </Card>
       {adding && <EmployeeDialog open onClose={() => setAdding(false)} onCreated={(password, email) => setCreated({ password, email })} />}
       <TempPasswordDialog password={created?.password} email={created?.email} onClose={() => setCreated(undefined)} />
+      {importing && <ImportEmployeesDialog onClose={() => setImporting(false)} />}
     </>
   );
 }

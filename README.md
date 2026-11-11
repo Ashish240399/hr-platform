@@ -148,6 +148,33 @@ To expose a new service method, add its name to `queries` or `commands` in
 `api.*` client function follow automatically, and TypeScript rejects names
 that are not real methods.
 
+Besides the service resources, a few dedicated controllers exist:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/files/upload` (multipart: `file`, `purpose`, `subjectUserId?`) | Profile photos, receipts, documents, resumes. Type, size and content are checked. |
+| `GET /api/v1/files/download?args=["id", true]` | Streams a file after the access check (`true` = view inline). |
+| `GET /api/v1/exports/download?args=["dataset", {params}, "csv"]` | CSV exports: employees, attendance, leave, balances, payroll register, bank advice, PF/ESI/PT, Form 16 summary, expenses, timesheets, assets, helpdesk, audit. |
+| `GET /api/v1/public/jobs?args=["company-slug"]`, `POST /api/v1/public/apply` | Careers site (`/careers/<slug>`), no sign-in, rate-limited. |
+| `GET /api/v1/system/cron` (Bearer `CRON_SECRET`) | Daily jobs: probation, birthday, anniversary, interview, comp-off and trial reminders; retries failed emails. |
+| `GET /api/v1/system/outbox` | Development only: the emails the console mailer "sent" (click reset links here). |
+
+## Pluggable providers
+
+Each external service sits behind an interface with a working local
+implementation and an AWS class ready to fill in:
+
+| Concern | Interface | Works today | Fill in later |
+|---|---|---|---|
+| File storage | `FileStorage` (`src/server/providers/storage`) | `LocalDiskStorage` (`.data/uploads`) | `S3Storage` — set `STORAGE_DRIVER=s3` |
+| Email | `Mailer` (`src/server/providers/email`) | `ConsoleMailer` (server log) | `SesMailer` — set `EMAIL_PROVIDER=ses` |
+| Export | `Exporter` (`src/server/providers/export`) | `CsvExporter` | `XlsxExporter` (optional; CSV opens in Excel) |
+
+Emails use a transactional outbox: services queue them in the same unit of
+work as the data change, they are sent only after the commit, sent messages
+are deleted, and failures are retried by the daily cron. Each stub's
+docstring shows the exact SDK calls to add.
+
 ## Database
 
 | Setting | Backend |
@@ -180,7 +207,9 @@ See [`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md) for the roadmap
 
 ## Demo limitations
 
-Data and sessions now live on the server, but passwords are still stored
-unhashed and payroll tax rules are simplified (illustrative TDS estimate). Do
-not use it with real employee data until passwords are hashed (e.g. bcrypt or
-argon2 in `AuthService`).
+Passwords are scrypt-hashed, sessions are signed HTTP-only cookies that a
+password change revokes, and sign-in / reset / public applications are
+rate-limited per server process. Payroll and tax rules (PF, ESI, PT, TDS under
+both regimes, gratuity) are simplified illustrations; have them reviewed by a
+payroll professional before paying real salaries. Field-level encryption of
+PAN / Aadhaar / bank details, 2FA and SSO are not implemented yet.

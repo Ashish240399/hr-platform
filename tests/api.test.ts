@@ -58,7 +58,8 @@ describe("HTTP API", () => {
     expect(paths).toContain("POST /api/v1/leave/apply");
     expect(paths).toContain("GET /api/v1/leave/balances");
     const total = Object.values(API_CONTRACT).reduce((n, s) => n + s.queries.length + s.commands.length, 0);
-    expect(paths.length).toBe(total + 3); // + session, system/health, system/reset
+    // + session, files (3), exports (1), public (2), system (5)
+    expect(paths.length).toBe(total + 12);
   });
 
   it("signs in with an HTTP-only cookie and returns the session without passwords", async () => {

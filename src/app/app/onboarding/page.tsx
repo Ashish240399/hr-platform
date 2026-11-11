@@ -12,7 +12,7 @@ import { Avatar, Progress, Tabs } from "@/components/ui/misc";
 import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
-import type { ChecklistKind, ChecklistTask } from "@/core/domain/types";
+import type { ChecklistKind, ChecklistTask, Separation } from "@/core/domain/types";
 import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { cn, humanize } from "@/lib/utils";
 import { api } from "@/lib/api/client";
@@ -26,6 +26,7 @@ export default function OnboardingPage() {
   const [start, setStart] = React.useState<{ userId: string; kind: ChecklistKind }>();
   const [resign, setResign] = React.useState(false);
   const [r, setR] = React.useState({ lastWorkingDay: shiftDays(today(), 60), reason: "" });
+  const [exit, setExit] = React.useState<{ id: string; v: Omit<NonNullable<Separation["exitInterview"]>, "at"> }>();
   const [newTask, setNewTask] = React.useState<{ userId: string; kind: ChecklistKind; title: string; owner: ChecklistTask["owner"] }>();
   const { data } = useLiveQuery(async () => {
     const [tasks, separations, toggleable] = await Promise.all([api.lifecycle.tasks(), api.lifecycle.separations(), api.lifecycle.toggleableIds()]);
@@ -89,6 +90,8 @@ export default function OnboardingPage() {
                     <div className="text-sm">
                       <p className="font-medium">{people.name(s.userId)} <span className="font-normal text-muted-foreground">· last day {formatDate(s.lastWorkingDay)}</span></p>
                       <p className="text-muted-foreground">{s.reason}</p>
+                      {s.exitInterview && (isHr || s.userId === user.id) && <p className="mt-1 text-xs text-muted-foreground">Exit interview: {humanize(s.exitInterview.primaryReason)} · {s.exitInterview.rating}/5 · {s.exitInterview.wouldRejoin ? "would rejoin" : "would not rejoin"}{isHr && ` — “${s.exitInterview.feedback}”`}</p>}
+                      {isHr && s.status === "approved" && <p className="mt-1 text-xs text-muted-foreground">Full & final settlement: Payroll → Full & final</p>}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -96,6 +99,7 @@ export default function OnboardingPage() {
                     {isHr && s.status === "pending" && <><Button size="sm" variant="success" onClick={() => run(() => api.lifecycle.review(s.id, true), "Accepted; exit checklist created")}>Accept</Button><Button size="sm" variant="outline" onClick={() => run(() => api.lifecycle.review(s.id, false), "Rejected")}>Reject</Button></>}
                     {isHr && s.status === "approved" && <ConfirmButton size="sm" title="Complete exit?" description="The account is deactivated and the seat is freed. All exit tasks must be done and assets returned." confirmLabel="Complete exit" onConfirm={() => run(() => api.lifecycle.complete(s.id), "Exit completed")}>Complete exit</ConfirmButton>}
                     {s.userId === user.id && s.status === "pending" && <Button size="sm" variant="ghost" onClick={() => run(() => api.lifecycle.withdraw(s.id), "Resignation withdrawn")}>Withdraw</Button>}
+                    {s.userId === user.id && s.status === "approved" && !s.exitInterview && <Button size="sm" onClick={() => setExit({ id: s.id, v: { primaryReason: "growth", wouldRejoin: true, rating: 4, feedback: "" } })}>Exit interview</Button>}
                   </div>
                 </li>
               ))}
@@ -120,6 +124,22 @@ export default function OnboardingPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Task" className="sm:col-span-2"><Input value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} /></Field>
             <Field label="Owner"><Select value={newTask.owner} onChange={(e) => setNewTask({ ...newTask, owner: e.target.value as ChecklistTask["owner"] })}>{["hr", "manager", "it", "employee", "finance"].map((o) => <option key={o} value={o}>{humanize(o)}</option>)}</Select></Field>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog open={!!exit} onClose={() => setExit(undefined)} title="Exit interview" description="Your honest feedback helps us improve. HR sees your answers."
+        footer={<><Button variant="outline" onClick={() => setExit(undefined)}>Cancel</Button><Button onClick={async () => { if (exit && (await run(() => api.lifecycle.submitExitInterview(exit.id, exit.v), "Thank you for your feedback"))) setExit(undefined); }}>Submit</Button></>}>
+        {exit && (
+          <div className="space-y-4">
+            <Field label="Main reason for leaving">
+              <Select value={exit.v.primaryReason} onChange={(e) => setExit({ ...exit, v: { ...exit.v, primaryReason: e.target.value as typeof exit.v.primaryReason } })}>
+                {["compensation", "growth", "manager", "work_life", "relocation", "higher_studies", "other"].map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
+              </Select>
+            </Field>
+            <Field label="Overall experience (1–5)"><Input type="number" min={1} max={5} value={exit.v.rating} onChange={(e) => setExit({ ...exit, v: { ...exit.v, rating: Number(e.target.value) } })} /></Field>
+            <Field label="Would you consider rejoining?"><Select value={exit.v.wouldRejoin ? "yes" : "no"} onChange={(e) => setExit({ ...exit, v: { ...exit.v, wouldRejoin: e.target.value === "yes" } })}><option value="yes">Yes</option><option value="no">No</option></Select></Field>
+            <Field label="What could we do better?"><Textarea value={exit.v.feedback} onChange={(e) => setExit({ ...exit, v: { ...exit.v, feedback: e.target.value } })} /></Field>
           </div>
         )}
       </Dialog>

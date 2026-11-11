@@ -1,16 +1,29 @@
 import type { ActionKind } from "@/api/contract";
 import type { ServiceContainer } from "@/core/container";
+import type { ExporterRegistry } from "../providers/export/exporter";
+import type { FileStorage } from "../providers/storage/file-storage";
 
 /** Everything an action needs to run one request. */
 export interface RequestContext {
   /** Request-scoped services bound to the caller's session and a unit of work. */
   services: ServiceContainer;
-  /** Positional arguments, as sent by the client. */
+  /** Positional arguments, as sent by the client (empty for multipart actions). */
   args: unknown[];
+  /** Parsed body of a multipart upload. */
+  form?: FormData;
+  request: Request;
+  /** Client IP (first X-Forwarded-For hop), for rate limits. */
+  ip: string;
+  storage: FileStorage;
+  exporters: ExporterRegistry;
+  /** Runs after the unit of work committed (e.g. deleting stored bytes). */
+  afterCommit(task: () => Promise<void>): void;
 }
 
 export interface Action {
   kind: ActionKind;
+  /** Accepts multipart/form-data instead of JSON (uploads). */
+  multipart?: boolean;
   run(ctx: RequestContext): unknown;
 }
 

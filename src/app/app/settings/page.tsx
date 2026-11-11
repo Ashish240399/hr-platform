@@ -4,16 +4,32 @@ import * as React from "react";
 import { ErrorState, PageHeader, Section } from "@/components/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/form";
+import { Field, Input, Select, Switch } from "@/components/ui/form";
 import { MODULE_UI } from "@/config/module-ui";
 import { useAction } from "@/hooks/use-action";
-import type { CompanySettings } from "@/core/domain/types";
+import type { ApprovalKind, ApproverRole, CompanySettings } from "@/core/domain/types";
 import { MODULES } from "@/core/modules/catalog";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Approval chains HR can pick from (ordered steps). */
+const CHAINS: { id: string; label: string; steps: ApproverRole[] }[] = [
+  { id: "manager", label: "Reporting manager", steps: ["manager"] },
+  { id: "manager_hr", label: "Manager → HR", steps: ["manager", "hr_admin"] },
+  { id: "manager_finance", label: "Manager → Finance", steps: ["manager", "finance"] },
+  { id: "manager_hr_finance", label: "Manager → HR → Finance", steps: ["manager", "hr_admin", "finance"] },
+  { id: "hr", label: "HR only", steps: ["hr_admin"] },
+  { id: "finance", label: "Finance only", steps: ["finance"] },
+];
+const FLOW_KINDS: { kind: ApprovalKind; label: string }[] = [
+  { kind: "leave", label: "Leave & comp-off" },
+  { kind: "expense", label: "Expense claims" },
+  { kind: "regularization", label: "Attendance regularization" },
+];
+const chainId = (steps?: ApproverRole[]) => CHAINS.find((c) => c.steps.join() === (steps?.length ? steps : ["manager"]).join())?.id ?? "manager";
 
 export default function SettingsPage() {
   const { company, user } = useApp();
@@ -56,6 +72,31 @@ function SettingsForm({ initial }: { initial: CompanySettings }) {
               <Field label="Time zone"><Input {...str("timezone")} /></Field>
               <Field label="Salary day of month"><Input type="number" min={1} max={28} {...num("payrollDay")} /></Field>
             </div>
+            <Button onClick={() => run(() => api.workspace.updateSettings(s), "Settings saved")}>Save settings</Button>
+          </div>
+        </Section>
+        <Section title="Notifications & approvals" className="lg:col-span-2">
+          <div className="space-y-5 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Email notifications</p>
+                <p className="text-xs text-muted-foreground">Send an email for approvals, payslips, documents and other alerts, in addition to the bell.</p>
+              </div>
+              <Switch label="Email notifications" checked={s.emailNotifications !== false} onChange={(v) => setS({ ...s, emailNotifications: v })} />
+            </div>
+            <Field label="Notice period (days)" hint="Used for the notice-shortfall recovery in the full & final settlement" className="max-w-xs">
+              <Input type="number" min={0} max={180} value={String(s.noticePeriodDays ?? 30)} onChange={(e) => setS({ ...s, noticePeriodDays: Number(e.target.value) })} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {FLOW_KINDS.map(({ kind, label }) => (
+                <Field key={kind} label={`${label} approval`}>
+                  <Select value={chainId(s.approvalFlows?.[kind])} onChange={(e) => setS({ ...s, approvalFlows: { ...s.approvalFlows, [kind]: CHAINS.find((c) => c.id === e.target.value)!.steps } })}>
+                    {CHAINS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </Select>
+                </Field>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">Changes apply to new requests. HR admins can approve any step. Approvers can delegate from their Account page while away.</p>
             <Button onClick={() => run(() => api.workspace.updateSettings(s), "Settings saved")}>Save settings</Button>
           </div>
         </Section>

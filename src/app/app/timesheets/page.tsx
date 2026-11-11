@@ -11,6 +11,7 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { Table, Tabs, Td } from "@/components/ui/misc";
 import { ApproveButtons } from "@/components/workspace/approve-buttons";
 import { useAction } from "@/hooks/use-action";
+import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { Project } from "@/core/domain/types";
@@ -44,6 +45,7 @@ export default function TimesheetsPage() {
   return (
     <>
       <PageHeader title="Projects & timesheets" actions={<>
+        {canManage && <ExportButton dataset="timesheets" params={{ from: shiftDays(t, -30), to: t }} label="Export 30 days" size="md" />}
         <Button variant="outline" disabled={!drafts} onClick={() => run(() => api.timesheets.submit(), "Timesheet submitted")}><Send /> Submit {drafts || ""}</Button>
         <Button onClick={() => { form.reset({ projectId: myProjects[0]?.id ?? "", date: t, hours: "8", note: "" }); setLogging(true); }}><Plus /> Log time</Button>
       </>} />

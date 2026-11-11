@@ -14,7 +14,7 @@ describe("service operation contracts", () => {
     expect(c.employees.isManagerOfAnyone()).toBe(true);
     expect(() => c.employees.update(hr.id, { role: "manager" })).toThrow(/at least one HR admin/i);
     const temporaryPassword = c.employees.resetPassword(employee.id);
-    expect(temporaryPassword).toHaveLength(10);
+    expect(temporaryPassword).toHaveLength(12);
     expect(c.repos.get("users").findById(employee.id)?.mustChangePassword).toBe(true);
 
     const department = c.organization.saveDepartment({ name: "Test Department", code: "TEST" });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { conflict, forbidden, validation } from "../domain/errors";
-import type { Announcement, Asset, AuditEntry, CompanyDocument, Ticket, User } from "../domain/types";
-import { today } from "../infrastructure/dates";
+import type { Announcement, Asset, AuditEntry, CompanyDocument, LetterTemplate, Ticket, User } from "../domain/types";
+import { formatDate, today } from "../infrastructure/dates";
 import { nowIso } from "../infrastructure/ids";
 import { parse, TenantService } from "./base";
 import type { ServiceContext } from "./context";
@@ -67,10 +67,53 @@ export class AnnouncementService extends TenantService {
 const documentSchema = z.object({
   title: z.string().trim().min(3).max(120),
   category: z.enum(["policy", "handbook", "letter", "form", "other"]),
-  body: z.string().trim().min(3).max(20000),
+  body: z.string().trim().max(20000).default(""),
   userId: z.string().optional().transform((v) => v || undefined),
   requiresAck: z.boolean().default(false),
+  requiresSignature: z.boolean().default(false),
+  fileId: z.string().optional().transform((v) => v || undefined),
 });
+
+const templateSchema = z.object({
+  name: z.string().trim().min(3).max(80),
+  kind: z.enum(["offer", "appointment", "confirmation", "experience", "relieving", "custom"]),
+  body: z.string().trim().min(20, "The letter is too short").max(20000),
+  requiresSignature: z.boolean().default(false),
+});
+
+/** Placeholders a template can use. */
+export const LETTER_PLACEHOLDERS = [
+  "name", "employeeCode", "designation", "department", "location", "joiningDate", "lastWorkingDay",
+  "annualCtc", "manager", "company", "today", "probationEndsAt",
+] as const;
+
+/** Built-in templates, offered until HR saves its own of the same kind. */
+export const DEFAULT_LETTER_TEMPLATES: Omit<LetterTemplate, "id" | "createdAt" | "updatedAt" | "companyId">[] = [
+  {
+    name: "Appointment letter",
+    kind: "appointment",
+    requiresSignature: true,
+    body: "Date: {{today}}\n\nDear {{name}},\n\nWe are pleased to appoint you as {{designation}} in the {{department}} team at {{company}}, effective {{joiningDate}}. Your annual cost to company is {{annualCtc}}. You will report to {{manager}} and be based at {{location}}.\n\nYou will be on probation until {{probationEndsAt}}. Please sign below to accept this appointment.\n\nFor {{company}}\nHuman Resources",
+  },
+  {
+    name: "Confirmation letter",
+    kind: "confirmation",
+    requiresSignature: false,
+    body: "Date: {{today}}\n\nDear {{name}} ({{employeeCode}}),\n\nWe are happy to confirm your employment as {{designation}} at {{company}} following the successful completion of your probation.\n\nCongratulations and best wishes.\n\nFor {{company}}\nHuman Resources",
+  },
+  {
+    name: "Experience letter",
+    kind: "experience",
+    requiresSignature: false,
+    body: "Date: {{today}}\n\nTO WHOMSOEVER IT MAY CONCERN\n\nThis is to certify that {{name}} ({{employeeCode}}) worked with {{company}} as {{designation}} in the {{department}} department from {{joiningDate}} to {{lastWorkingDay}}.\n\nWe wish them success in their future endeavours.\n\nFor {{company}}\nHuman Resources",
+  },
+  {
+    name: "Relieving letter",
+    kind: "relieving",
+    requiresSignature: false,
+    body: "Date: {{today}}\n\nDear {{name}},\n\nThis is to confirm that you have been relieved of your duties as {{designation}} at {{company}} with effect from the close of business on {{lastWorkingDay}}, after completion of all formalities.\n\nFor {{company}}\nHuman Resources",
+  },
+];
 
 export class DocumentService extends TenantService {
   constructor(ctx: ServiceContext) {
@@ -85,12 +128,22 @@ export class DocumentService extends TenantService {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  private checkFile(fileId: string | undefined, userId: string | undefined) {
+    if (!fileId) return;
+    const file = this.ctx.repo("files").findById(fileId);
+    if (!file || file.companyId !== this.ctx.companyId() || file.purpose !== "document") throw validation("Upload the file again");
+    if (userId && file.subjectUserId && file.subjectUserId !== userId) throw validation("That file was uploaded for another employee");
+  }
+
   save(input: z.input<typeof documentSchema>, id?: string): CompanyDocument {
     const actor = this.requireHr();
     const data = parse(documentSchema, input);
+    if (!data.body && !data.fileId) throw validation("Add some content or attach a file");
+    if (data.requiresSignature && !data.userId) throw validation("Signatures are for documents shared with one employee");
+    this.checkFile(data.fileId, data.userId);
     if (id) return this.patch("documents", id, data);
-    const doc = this.insert("documents", { ...data, uploadedBy: actor.id, acknowledgedBy: [] });
-    if (data.userId) this.notify(data.userId, "New document", `${data.title} was shared with you`, "/app/documents");
+    const doc = this.insert("documents", { ...data, uploadedBy: actor.id, acknowledgedBy: [], signatures: [] });
+    if (data.userId) this.notify(data.userId, "New document", `${data.title} was shared with you${data.requiresSignature ? " for signature" : ""}`, "/app/documents");
     return doc;
   }
 
@@ -102,9 +155,98 @@ export class DocumentService extends TenantService {
     return this.patch("documents", id, { acknowledgedBy: [...d.acknowledgedBy, actor.id] });
   }
 
+  /** Electronic signature: the employee types their full legal name. */
+  sign(id: string, fullName: string): CompanyDocument {
+    const actor = this.guard();
+    const d = this.get("documents", id);
+    if (d.userId !== actor.id) throw forbidden("Only the addressee can sign this document");
+    if (!d.requiresSignature) throw validation("This document does not need a signature");
+    if (d.signatures?.some((s) => s.userId === actor.id)) throw conflict("You already signed this document");
+    const name = String(fullName ?? "").trim();
+    if (name.toLowerCase() !== actor.name.trim().toLowerCase()) throw validation(`Type your full name exactly as "${actor.name}" to sign`);
+    const updated = this.patch("documents", id, {
+      signatures: [...(d.signatures ?? []), { userId: actor.id, name, at: nowIso() }],
+      acknowledgedBy: d.acknowledgedBy.includes(actor.id) ? d.acknowledgedBy : [...d.acknowledgedBy, actor.id],
+    });
+    this.notify(d.uploadedBy, "Document signed", `${actor.name} signed "${d.title}"`, "/app/documents");
+    this.audit("document.sign", "documents", `${actor.name} signed "${d.title}"`, id);
+    return updated;
+  }
+
   remove(id: string) {
     this.requireHr();
     this.destroy("documents", id);
+  }
+
+  /* Letter templates ----------------------------------------------------- */
+
+  /** Saved templates plus built-in ones for kinds HR has not customised. */
+  templates(): (LetterTemplate & { builtIn?: boolean })[] {
+    this.requireHr();
+    const saved = this.list("letterTemplates");
+    const builtIns = DEFAULT_LETTER_TEMPLATES.filter((t) => !saved.some((s) => s.kind === t.kind)).map((t) => ({
+      ...t, id: `builtin:${t.kind}`, companyId: this.ctx.companyId(), createdAt: "", updatedAt: "", builtIn: true,
+    }));
+    return [...saved, ...builtIns].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  saveTemplate(input: z.input<typeof templateSchema>, id?: string): LetterTemplate {
+    this.requireHr();
+    const data = parse(templateSchema, input);
+    const unknown = [...data.body.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).filter((p) => !(LETTER_PLACEHOLDERS as readonly string[]).includes(p));
+    if (unknown.length) throw validation(`Unknown placeholder(s): ${[...new Set(unknown)].join(", ")}`);
+    if (id && !id.startsWith("builtin:")) return this.patch("letterTemplates", id, data);
+    return this.insert("letterTemplates", data);
+  }
+
+  removeTemplate(id: string) {
+    this.requireHr();
+    if (id.startsWith("builtin:")) throw validation("Built-in templates cannot be deleted");
+    this.destroy("letterTemplates", id);
+  }
+
+  private placeholders(user: User): Record<string, string> {
+    const company = this.ctx.company()!;
+    const sep = this.list("separations", { userId: user.id }).find((s) => s.status === "approved" || s.status === "completed");
+    const name = <K extends "designations" | "departments" | "locations">(c: K, id?: string) => (id ? this.ctx.repo(c).findById(id)?.name : undefined) ?? "—";
+    return {
+      name: user.name,
+      employeeCode: user.employeeCode ?? "—",
+      designation: name("designations", user.designationId),
+      department: name("departments", user.departmentId),
+      location: name("locations", user.locationId),
+      joiningDate: formatDate(user.joiningDate),
+      lastWorkingDay: formatDate(sep?.lastWorkingDay),
+      annualCtc: user.annualCtc ? `₹${user.annualCtc.toLocaleString("en-IN")}` : "—",
+      manager: user.managerId ? this.ctx.repo("users").findById(user.managerId)?.name ?? "—" : "—",
+      company: company.name,
+      today: formatDate(today()),
+      probationEndsAt: formatDate(user.probationEndsAt),
+    };
+  }
+
+  /** Renders a template for an employee without saving it. */
+  previewLetter(templateId: string, userId: string): { title: string; body: string; requiresSignature: boolean } {
+    this.requireHr();
+    const template = this.templates().find((t) => t.id === templateId);
+    if (!template) throw validation("Template not found");
+    const user = this.ctx.repo("users").findById(userId);
+    if (!user || user.companyId !== this.ctx.companyId()) throw validation("Employee not found");
+    const values = this.placeholders(user);
+    const body = template.body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key: string) => values[key] ?? "");
+    return { title: `${template.name} — ${user.name}`, body, requiresSignature: template.requiresSignature };
+  }
+
+  /** Generates the letter and shares it with the employee as a personal document. */
+  generateLetter(templateId: string, userId: string): CompanyDocument {
+    const actor = this.requireHr();
+    const { title, body, requiresSignature } = this.previewLetter(templateId, userId);
+    const doc = this.insert("documents", {
+      title, body, category: "letter", userId, requiresAck: !requiresSignature, requiresSignature, uploadedBy: actor.id, acknowledgedBy: [], signatures: [], templateId,
+    });
+    this.notify(userId, "New letter", `${title} was shared with you${requiresSignature ? " for signature" : ""}`, "/app/documents");
+    this.audit("document.letter", "documents", `Generated "${title}"`, doc.id);
+    return doc;
   }
 }
 

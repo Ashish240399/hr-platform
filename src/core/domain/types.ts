@@ -70,6 +70,9 @@ export interface Plan extends BaseEntity {
 export type CompanyStatus = "active" | "trial" | "suspended";
 export type CompanyTemplateId = "startup" | "services" | "manufacturing" | "enterprise" | "custom";
 
+export type ApprovalKind = "leave" | "expense" | "regularization";
+export type ApproverRole = "manager" | "hr_admin" | "finance";
+
 export interface CompanySettings {
   workWeek: number[]; // 0 = Sunday … 6 = Saturday
   shiftStart: string; // HH:mm
@@ -78,6 +81,12 @@ export interface CompanySettings {
   currency: string;
   timezone: string;
   payrollDay: number; // day of month salaries are paid
+  /** Send an email for every in-app notification (default on). */
+  emailNotifications?: boolean;
+  /** Notice period for resignations, in days (default 30). */
+  noticePeriodDays?: number;
+  /** Approval chain per request type (default: reporting manager only). */
+  approvalFlows?: Partial<Record<ApprovalKind, ApproverRole[]>>;
 }
 
 export interface Company extends BaseEntity {
@@ -131,6 +140,35 @@ export interface User extends BaseEntity {
   pan?: string; // sensitive
   emergencyContact?: string;
   probationEndsAt?: ISODate;
+  /** Set when HR confirms the employee after probation. */
+  confirmedAt?: ISODate;
+  photoFileId?: ID;
+  personalEmail?: string;
+  address?: string;
+  bloodGroup?: string;
+  maritalStatus?: "single" | "married" | "other";
+  /** Statutory ids (India). Sensitive. */
+  aadhaar?: string;
+  uan?: string;
+  esicNumber?: string;
+  bankName?: string;
+  ifsc?: string;
+  nomineeName?: string;
+  nomineeRelation?: string;
+  shiftId?: ID;
+  /** Bumped on password change/reset; older sessions stop working. */
+  sessionVersion?: number;
+  /** Approvals are routed to `toUserId` between these dates. */
+  delegation?: { toUserId: ID; from: ISODate; to: ISODate };
+}
+
+/** Promotions, transfers, salary revisions … shown as a profile timeline. */
+export interface EmploymentEvent extends TenantEntity {
+  userId: ID;
+  type: "joined" | "promotion" | "transfer" | "salary_revision" | "role_change" | "manager_change" | "confirmation" | "probation_extended" | "exit";
+  effectiveDate: ISODate;
+  details: string;
+  byId?: ID;
 }
 
 export interface Department extends TenantEntity {
@@ -150,6 +188,18 @@ export interface Location extends TenantEntity {
   name: string;
   city: string;
   country: string;
+  /** Geo-fence: when all three are set, web clock-in must happen within the radius. */
+  latitude?: number;
+  longitude?: number;
+  radiusMeters?: number;
+}
+
+export interface Shift extends TenantEntity {
+  name: string;
+  start: string; // HH:mm
+  end: string; // HH:mm, may be earlier than start for night shifts
+  graceMinutes: number;
+  color: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -165,13 +215,40 @@ export interface AttendanceRecord extends TenantEntity {
   clockOut?: string; // HH:mm
   status: AttendanceStatus;
   workMinutes: number;
+  /** Minutes worked beyond the shift length. */
+  overtimeMinutes?: number;
+  shiftId?: ID;
+  /** Where the web clock-in happened (when the browser shared it). */
+  clockInLat?: number;
+  clockInLng?: number;
   source: "web" | "regularized" | "admin";
   note?: string;
 }
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "cancelled";
 
-export interface Regularization extends TenantEntity {
+export interface ApprovalLogEntry {
+  step: ApproverRole;
+  by: ID;
+  decision: "approved" | "rejected";
+  at: ISODateTime;
+  note?: string;
+}
+
+/** Multi-step approval progress stored on a request. */
+export interface ApprovalState {
+  steps: ApproverRole[];
+  current: number;
+  log: ApprovalLogEntry[];
+}
+
+/** Fields every approvable request shares. `awaitingMe` is computed per caller. */
+export interface Approvable {
+  approval?: ApprovalState;
+  awaitingMe?: boolean;
+}
+
+export interface Regularization extends TenantEntity, Approvable {
   userId: ID;
   date: ISODate;
   clockIn: string;
@@ -183,6 +260,8 @@ export interface Regularization extends TenantEntity {
   reviewNote?: string;
 }
 
+export type LeaveAccrual = "upfront" | "monthly" | "quarterly";
+
 export interface LeaveType extends TenantEntity {
   name: string;
   code: string;
@@ -191,9 +270,22 @@ export interface LeaveType extends TenantEntity {
   carryForward: boolean;
   color: string;
   archived?: boolean;
+  /** How the annual quota is credited (default: all on 1 January). */
+  accrual?: LeaveAccrual;
+  /** Joiners get a share proportional to the months left in the year. */
+  prorate?: boolean;
+  /** Most days that can roll into next year (when carryForward is on). */
+  carryForwardLimit?: number;
+  maxDaysPerRequest?: number;
+  /** Apply at least this many days ahead. */
+  minNoticeDays?: number;
+  /** Unused days are paid out in the full & final settlement. */
+  encashable?: boolean;
+  /** System type credited by approved comp-off requests. */
+  isCompOff?: boolean;
 }
 
-export interface LeaveRequest extends TenantEntity {
+export interface LeaveRequest extends TenantEntity, Approvable {
   userId: ID;
   leaveTypeId: ID;
   from: ISODate;
@@ -207,10 +299,24 @@ export interface LeaveRequest extends TenantEntity {
   reviewNote?: string;
 }
 
+/** Credit for working on a weekly off or holiday. */
+export interface CompOff extends TenantEntity, Approvable {
+  userId: ID;
+  workedOn: ISODate;
+  days: number; // 1 or 0.5
+  reason: string;
+  status: ApprovalStatus;
+  reviewedBy?: ID;
+  /** Credits lapse after this date. */
+  expiresOn: ISODate;
+}
+
 export interface Holiday extends TenantEntity {
   name: string;
   date: ISODate;
   optional: boolean;
+  /** Only for employees at this location (default: everyone). */
+  locationId?: ID;
 }
 
 export interface Project extends TenantEntity {
@@ -267,11 +373,61 @@ export interface Payslip extends TenantEntity {
   gross: number;
   totalDeductions: number;
   net: number;
+  /** PF / ESI paid by the employer on top of gross (informational). */
+  employerContributions?: PayslipLine[];
+  regime?: TaxRegime;
+  /** Loan EMIs recovered in this payslip. */
+  loanDeductions?: { loanId: ID; amount: number }[];
+  /** Approved expense claims paid through this payslip. */
+  reimbursementIds?: ID[];
+}
+
+export type TaxRegime = "new" | "old";
+
+/** Employee's investment declaration for a financial year (e.g. "2026-27"). */
+export interface TaxDeclaration extends TenantEntity {
+  userId: ID;
+  financialYear: string;
+  regime: TaxRegime;
+  section80C: number;
+  section80D: number;
+  homeLoanInterest: number;
+  /** Annual rent paid, for the HRA exemption. */
+  rentPaid: number;
+  otherDeductions: number;
+  status: "draft" | "submitted" | "verified" | "rejected";
+  reviewedBy?: ID;
+  reviewNote?: string;
+}
+
+export interface Loan extends TenantEntity {
+  userId: ID;
+  kind: "loan" | "advance";
+  amount: number;
+  /** Monthly recovery. */
+  emi: number;
+  /** First month (yyyy-MM) the EMI is deducted. */
+  startMonth: string;
+  reason: string;
+  status: "requested" | "approved" | "rejected" | "closed";
+  reviewedBy?: ID;
+}
+
+/** Full & final settlement for an exiting employee. */
+export interface Settlement extends TenantEntity {
+  userId: ID;
+  separationId: ID;
+  lastWorkingDay: ISODate;
+  lines: { label: string; amount: number }[];
+  net: number;
+  status: "draft" | "approved" | "paid";
+  approvedBy?: ID;
+  paidAt?: ISODateTime;
 }
 
 export type ExpenseCategory = "travel" | "meals" | "internet" | "equipment" | "training" | "other";
 
-export interface ExpenseClaim extends TenantEntity {
+export interface ExpenseClaim extends TenantEntity, Approvable {
   userId: ID;
   title: string;
   category: ExpenseCategory;
@@ -283,6 +439,9 @@ export interface ExpenseClaim extends TenantEntity {
   reviewedBy?: ID;
   reviewNote?: string;
   reimbursedAt?: ISODateTime;
+  receiptFileId?: ID;
+  /** Paid out with this payroll run instead of a separate transfer. */
+  paidInRunId?: ID;
 }
 
 /* ------------------------------------------------------------------ */
@@ -305,6 +464,8 @@ export interface ReviewCycle extends TenantEntity {
   periodStart: ISODate;
   periodEnd: ISODate;
   status: "draft" | "active" | "closed" | "published";
+  /** Questions answered in both the self and the manager review. */
+  questions?: string[];
 }
 
 export interface PerformanceReview extends TenantEntity {
@@ -313,10 +474,37 @@ export interface PerformanceReview extends TenantEntity {
   reviewerId?: ID;
   selfRating?: number;
   selfComment?: string;
+  selfAnswers?: string[];
   managerRating?: number;
   managerComment?: string;
+  managerAnswers?: string[];
   finalRating?: number;
   status: "pending_self" | "pending_manager" | "completed" | "published";
+}
+
+export interface OneOnOne extends TenantEntity {
+  managerId: ID;
+  userId: ID;
+  date: ISODate;
+  agenda: string;
+  notes: string;
+  actionItems: { text: string; done: boolean }[];
+  status: "scheduled" | "completed" | "cancelled";
+}
+
+/** 360° / peer feedback. */
+export interface Feedback extends TenantEntity {
+  subjectId: ID;
+  reviewerId: ID;
+  requestedBy: ID;
+  cycleId?: ID;
+  message?: string;
+  status: "requested" | "submitted" | "declined";
+  rating?: number;
+  strengths?: string;
+  improvements?: string;
+  /** Hide the reviewer's name from the subject. */
+  anonymous: boolean;
 }
 
 export interface Praise extends TenantEntity {
@@ -351,6 +539,30 @@ export interface Candidate extends TenantEntity {
   notes?: string;
   expectedCtc?: number;
   hiredUserId?: ID;
+  resumeFileId?: ID;
+  coverNote?: string;
+}
+
+export interface InterviewScorecard {
+  interviewerId: ID;
+  rating: number;
+  recommendation: "strong_yes" | "yes" | "no" | "strong_no";
+  notes: string;
+  submittedAt: ISODateTime;
+}
+
+export interface Interview extends TenantEntity {
+  candidateId: ID;
+  jobId: ID;
+  interviewerIds: ID[];
+  scheduledAt: ISODateTime;
+  durationMinutes: number;
+  mode: "video" | "phone" | "onsite";
+  /** Meeting link or address. */
+  where: string;
+  round: string;
+  status: "scheduled" | "completed" | "cancelled";
+  scorecards: InterviewScorecard[];
 }
 
 export type ChecklistKind = "onboarding" | "offboarding";
@@ -373,6 +585,13 @@ export interface Separation extends TenantEntity {
   reason: string;
   status: "pending" | "approved" | "rejected" | "completed" | "withdrawn";
   reviewedBy?: ID;
+  exitInterview?: {
+    primaryReason: "compensation" | "growth" | "manager" | "work_life" | "relocation" | "higher_studies" | "other";
+    wouldRejoin: boolean;
+    rating: number;
+    feedback: string;
+    at: ISODateTime;
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -409,6 +628,56 @@ export interface CompanyDocument extends TenantEntity {
   requiresAck: boolean;
   acknowledgedBy: ID[];
   uploadedBy: ID;
+  /** Attached file (PDF, scan …) in addition to or instead of `body`. */
+  fileId?: ID;
+  /** Electronic signatures: typed full name + time. */
+  signatures?: { userId: ID; name: string; at: ISODateTime }[];
+  requiresSignature?: boolean;
+  templateId?: string;
+}
+
+export interface LetterTemplate extends TenantEntity {
+  name: string;
+  kind: "offer" | "appointment" | "confirmation" | "experience" | "relieving" | "custom";
+  /** Text with {{placeholders}}, e.g. {{name}}, {{designation}}, {{joiningDate}}. */
+  body: string;
+  requiresSignature: boolean;
+}
+
+export type FilePurpose = "avatar" | "receipt" | "document" | "resume" | "attachment";
+
+/** Metadata of a stored file; the bytes live in the storage provider under `storageKey`. */
+export interface FileRecord extends BaseEntity {
+  companyId: ID;
+  uploadedBy?: ID;
+  /** Employee the file is about (for access checks). */
+  subjectUserId?: ID;
+  purpose: FilePurpose;
+  name: string;
+  mimeType: string;
+  size: number;
+  storageKey: string;
+}
+
+/** Transactional outbox: emails are queued with the data change and sent after commit. */
+export interface OutboxMessage extends BaseEntity {
+  companyId?: ID;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  status: "queued" | "sent" | "failed";
+  attempts: number;
+  error?: string;
+  sentAt?: ISODateTime;
+}
+
+export interface PasswordReset extends BaseEntity {
+  userId: ID;
+  /** SHA-256 of the emailed token; the token itself is never stored. */
+  tokenHash: string;
+  expiresAt: ISODateTime;
+  usedAt?: ISODateTime;
 }
 
 export interface TicketComment {
@@ -476,9 +745,22 @@ export interface Collections {
   tickets: Ticket;
   notifications: Notification;
   audit: AuditEntry;
+  employmentEvents: EmploymentEvent;
+  shifts: Shift;
+  compOffs: CompOff;
+  taxDeclarations: TaxDeclaration;
+  loans: Loan;
+  settlements: Settlement;
+  oneOnOnes: OneOnOne;
+  feedback: Feedback;
+  interviews: Interview;
+  letterTemplates: LetterTemplate;
+  files: FileRecord;
+  outbox: OutboxMessage;
+  passwordResets: PasswordReset;
 }
 
 export type CollectionName = keyof Collections;
 
 /** Collections that are not tenant-scoped. */
-export const GLOBAL_COLLECTIONS: CollectionName[] = ["plans", "companies", "users"];
+export const GLOBAL_COLLECTIONS: CollectionName[] = ["plans", "companies", "users", "outbox", "passwordResets"];

@@ -9,6 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Avatar, Tabs } from "@/components/ui/misc";
 import { useAction } from "@/hooks/use-action";
+import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { Ticket } from "@/core/domain/types";
@@ -39,7 +40,7 @@ export default function HelpdeskPage() {
 
   return (
     <>
-      <PageHeader title="Helpdesk" description={isAgent ? "Queue of HR, IT and payroll tickets." : "Ask HR, IT or payroll for help."} actions={<Button onClick={() => { setV({ category: "hr", subject: "", description: "", priority: "medium" }); setRaising(true); }}><Plus /> Raise ticket</Button>} />
+      <PageHeader title="Helpdesk" description={isAgent ? "Queue of HR, IT and payroll tickets." : "Ask HR, IT or payroll for help."} actions={<>{isAgent && <ExportButton dataset="helpdesk" label="Export" size="md" />}<Button onClick={() => { setV({ category: "hr", subject: "", description: "", priority: "medium" }); setRaising(true); }}><Plus /> Raise ticket</Button></>} />
       <div className="mb-4"><Tabs value={filter} onChange={setFilter} tabs={[{ id: "open", label: "Open", count: data.filter((x) => x.status === "open").length }, { id: "all", label: "All" }]} /></div>
       <Section title={`${list.length} tickets`}>
         {list.length === 0 ? <EmptyState title="No tickets" /> : (

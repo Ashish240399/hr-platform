@@ -38,13 +38,25 @@ export default function OrganizationPage() {
   const isHr = user?.role === "hr_admin";
   const count = (key: "departmentId" | "designationId" | "locationId", id: string) => people.active.filter((u) => u[key] === id).length;
 
+  const num = (x?: string) => (x && x.trim() !== "" && !Number.isNaN(Number(x)) ? Number(x) : undefined);
+  /** Departments in tree order with their depth. */
+  const tree: { d: (typeof data.departments)[number]; depth: number }[] = [];
+  const walk = (parentId: string | undefined, depth: number, seen: Set<string>) => {
+    for (const d of data.departments.filter((x) => (x.parentId ?? undefined) === parentId && !seen.has(x.id))) {
+      tree.push({ d, depth });
+      walk(d.id, depth + 1, new Set([...seen, d.id]));
+    }
+  };
+  walk(undefined, 0, new Set());
+  for (const d of data.departments) if (!tree.some((t) => t.d.id === d.id)) tree.push({ d, depth: 0 });
+
   const save = async () => {
     if (!editing) return;
     const v = editing.values;
     const r =
-      editing.kind === "departments" ? await run(() => api.organization.saveDepartment({ name: v.name, code: v.code, headId: v.headId, costCenter: v.costCenter }, editing.id), "Saved")
+      editing.kind === "departments" ? await run(() => api.organization.saveDepartment({ name: v.name, code: v.code, headId: v.headId, parentId: v.parentId, costCenter: v.costCenter }, editing.id), "Saved")
       : editing.kind === "designations" ? await run(() => api.organization.saveDesignation({ name: v.name, level: Number(v.level) }, editing.id), "Saved")
-      : await run(() => api.organization.saveLocation({ name: v.name, city: v.city, country: v.country }, editing.id), "Saved");
+      : await run(() => api.organization.saveLocation({ name: v.name, city: v.city, country: v.country, latitude: num(v.latitude), longitude: num(v.longitude), radiusMeters: num(v.radiusMeters) }, editing.id), "Saved");
     if (r) setEditing(undefined);
   };
   const bind = (k: string) => ({ value: editing?.values[k] ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setEditing((x) => x && { ...x, values: { ...x.values, [k]: e.target.value } }) });
@@ -68,11 +80,11 @@ export default function OrganizationPage() {
         </Card>
       )}
       {tab === "departments" && (
-        <Section title={`${data.departments.length} departments`} actions={addBtn("departments", { name: "", code: "", headId: "", costCenter: "" })}>
+        <Section title={`${data.departments.length} departments`} actions={addBtn("departments", { name: "", code: "", headId: "", parentId: "", costCenter: "" })}>
           <Table head={["Department", "Code", "Head", "Cost centre", "People", ""]}>
-            {data.departments.map((d) => (
-              <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.code}</Td><Td>{people.name(d.headId)}</Td><Td>{d.costCenter ?? "—"}</Td><Td>{count("departmentId", d.id)}</Td>
-                <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", costCenter: d.costCenter ?? "" }, () => api.organization.removeDepartment(d.id))}</Td></tr>
+            {tree.map(({ d, depth }) => (
+              <tr key={d.id}><Td className="font-medium"><span style={{ paddingLeft: depth * 18 }}>{depth > 0 && <span className="mr-1 text-muted-foreground">↳</span>}{d.name}</span></Td><Td>{d.code}</Td><Td>{people.name(d.headId)}</Td><Td>{d.costCenter ?? "—"}</Td><Td>{count("departmentId", d.id)}</Td>
+                <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", parentId: d.parentId ?? "", costCenter: d.costCenter ?? "" }, () => api.organization.removeDepartment(d.id))}</Td></tr>
             ))}
           </Table>
         </Section>
@@ -88,11 +100,11 @@ export default function OrganizationPage() {
         </Section>
       )}
       {tab === "locations" && (
-        <Section title={`${data.locations.length} locations`} actions={addBtn("locations", { name: "", city: "", country: "India" })}>
-          <Table head={["Location", "City", "Country", "People", ""]}>
+        <Section title={`${data.locations.length} locations`} actions={addBtn("locations", { name: "", city: "", country: "India", latitude: "", longitude: "", radiusMeters: "" })}>
+          <Table head={["Location", "City", "Country", "Clock-in geo-fence", "People", ""]}>
             {data.locations.map((d) => (
-              <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.city}</Td><Td>{d.country}</Td><Td>{count("locationId", d.id)}</Td>
-                <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country }, () => api.organization.removeLocation(d.id))}</Td></tr>
+              <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.city}</Td><Td>{d.country}</Td><Td className="text-muted-foreground">{d.radiusMeters ? `${d.radiusMeters} m` : "Off"}</Td><Td>{count("locationId", d.id)}</Td>
+                <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country, latitude: d.latitude?.toString() ?? "", longitude: d.longitude?.toString() ?? "", radiusMeters: d.radiusMeters?.toString() ?? "" }, () => api.organization.removeLocation(d.id))}</Td></tr>
             ))}
           </Table>
         </Section>
@@ -105,10 +117,18 @@ export default function OrganizationPage() {
           {editing?.kind === "departments" && <>
             <Field label="Code"><Input {...bind("code")} /></Field>
             <Field label="Head"><Select {...bind("headId")}><option value="">—</option>{people.active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+            <Field label="Part of"><Select {...bind("parentId")}><option value="">— Top level —</option>{data.departments.filter((d) => d.id !== editing.id).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
             <Field label="Cost centre"><Input {...bind("costCenter")} /></Field>
           </>}
           {editing?.kind === "designations" && <Field label="Level"><Input type="number" min={1} max={20} {...bind("level")} /></Field>}
-          {editing?.kind === "locations" && <><Field label="City"><Input {...bind("city")} /></Field><Field label="Country"><Input {...bind("country")} /></Field></>}
+          {editing?.kind === "locations" && <>
+            <Field label="City"><Input {...bind("city")} /></Field><Field label="Country"><Input {...bind("country")} /></Field>
+            <p className="text-xs text-muted-foreground sm:col-span-2">Optional geo-fence: employees at this location can clock in on the web only within the radius.</p>
+            <Field label="Latitude"><Input inputMode="decimal" placeholder="12.9716" {...bind("latitude")} /></Field>
+            <Field label="Longitude"><Input inputMode="decimal" placeholder="77.5946" {...bind("longitude")} /></Field>
+            <Field label="Radius (metres)"><Input type="number" min={20} placeholder="300" {...bind("radiusMeters")} /></Field>
+            <div className="flex items-end"><Button type="button" variant="outline" size="sm" onClick={() => navigator.geolocation?.getCurrentPosition((pos) => setEditing((x) => x && { ...x, values: { ...x.values, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6), radiusMeters: x.values.radiusMeters || "300" } }))}>Use my current location</Button></div>
+          </>}
         </div>
       </Dialog>
     </>

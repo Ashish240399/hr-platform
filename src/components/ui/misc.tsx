@@ -1,10 +1,17 @@
 "use client";
 
 import * as React from "react";
+import { apiClient } from "@/lib/api/client";
 import { cn, initials } from "@/lib/utils";
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** Initials avatar, or the profile photo when `photoFileId` is set. */
+export function Avatar({ name, className, photoFileId }: { name: string; className?: string; photoFileId?: string }) {
   const hue = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
+  if (photoFileId)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
+      <img src={apiClient.fileUrl(photoFileId, true)} alt="" className={cn("inline-block size-9 shrink-0 rounded-full object-cover", className)} />
+    );
   return (
     <span
       className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white", className)}

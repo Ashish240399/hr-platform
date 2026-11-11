@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form";
 import { BRAND } from "@/config/brand";
-import { DEMO_PASSWORD, DEMO_PERSONAS } from "@/core/seed/seed";
+import { DEMO_PASSWORD, DEMO_PERSONAS } from "@/core/seed/personas";
 import { api, apiClient } from "@/lib/api/client";
 import { errorMessage } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
@@ -60,6 +60,7 @@ export default function LoginPage() {
             <Field label="Password"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
             {error && <p className="text-sm text-danger" role="alert">{error}</p>}
             <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+            <p className="text-center text-sm"><Link href="/forgot-password" className="text-primary hover:underline">Forgot password?</Link></p>
           </form>
         </Card>
       </div>

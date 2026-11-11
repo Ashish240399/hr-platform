@@ -13,7 +13,11 @@ import type { ServiceContainer } from "@/core/container";
  */
 
 /** Container members that are services (not infrastructure). */
-export type ResourceName = Exclude<keyof ServiceContainer, "ctx" | "bus" | "repos" | "store" | "reset">;
+export type ResourceName = Exclude<
+  keyof ServiceContainer,
+  // infrastructure, and services served by dedicated controllers (files, careers, cron)
+  "ctx" | "bus" | "repos" | "store" | "reset" | "files" | "careers" | "dailyJobs"
+>;
 
 type MethodName<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T] & string;
 
@@ -27,7 +31,7 @@ type ContractShape = { readonly [R in ResourceName]: ResourceSpec<ServiceContain
 export const API_CONTRACT = {
   auth: {
     queries: ["current", "impersonator"],
-    commands: ["login", "logout", "impersonate", "stopImpersonating", "changePassword", "setInitialPassword"],
+    commands: ["login", "logout", "logoutEverywhere", "impersonate", "stopImpersonating", "changePassword", "setInitialPassword", "requestPasswordReset", "resetPassword"],
   },
   platform: {
     queries: ["plans", "plan", "companies", "company", "metrics", "overview"],
@@ -38,56 +42,59 @@ export const API_CONTRACT = {
     commands: ["updateSettings", "markNotificationsRead"],
   },
   employees: {
-    queries: ["directory", "profile", "team", "isManagerOfAnyone", "seats", "orgChart"],
-    commands: ["create", "update", "resetPassword"],
+    queries: ["directory", "profile", "team", "isManagerOfAnyone", "seats", "orgChart", "timeline", "probationsDue"],
+    commands: ["create", "update", "resetPassword", "confirmProbation", "extendProbation", "setDelegation", "importCsv"],
   },
   organization: {
     queries: ["departments", "designations", "locations"],
     commands: ["saveDepartment", "removeDepartment", "saveDesignation", "removeDesignation", "saveLocation", "removeLocation"],
   },
   attendance: {
-    queries: ["todayRecord", "month", "forDate", "regularizations"],
-    commands: ["clockIn", "clockOut", "adminMark", "requestRegularization", "reviewRegularization"],
+    queries: ["todayRecord", "month", "forDate", "regularizations", "shifts", "myShift"],
+    commands: ["clockIn", "clockOut", "adminMark", "requestRegularization", "reviewRegularization", "saveShift", "removeShift", "assignShift"],
   },
   leave: {
-    queries: ["types", "holidays", "countDays", "balances", "requests", "onLeave"],
-    commands: ["saveType", "removeType", "saveHoliday", "removeHoliday", "apply", "review", "cancel"],
+    queries: ["types", "holidays", "countDays", "balances", "requests", "onLeave", "calendar", "compOffs"],
+    commands: ["saveType", "removeType", "saveHoliday", "removeHoliday", "apply", "review", "cancel", "requestCompOff", "reviewCompOff"],
   },
   timesheets: {
     queries: ["projects", "entries"],
     commands: ["saveProject", "removeProject", "log", "removeEntry", "submit", "review"],
   },
   payroll: {
-    queries: ["canManage", "runs", "run", "runPayslips", "myPayslips", "structure"],
-    commands: ["createRun", "process", "lock", "unlock", "markPaid", "removeRun"],
+    queries: ["canManage", "runs", "run", "runPayslips", "myPayslips", "structure", "taxComparison", "declarations", "loans", "settlements", "settlementCandidates", "computeSettlement"],
+    commands: ["createRun", "process", "lock", "unlock", "markPaid", "removeRun", "declare", "reviewDeclaration", "requestLoan", "reviewLoan", "draftSettlement", "approveSettlement", "markSettlementPaid"],
   },
   expenses: {
-    queries: ["claims"],
+    queries: ["claims", "policy"],
     commands: ["submit", "review", "reimburse", "withdraw"],
   },
   performance: {
-    queries: ["goals", "cycles", "reviews"],
-    commands: ["saveGoal", "setProgress", "removeGoal", "createCycle", "startCycle", "closeCycle", "publishCycle", "removeCycle", "submitSelf", "submitManager"],
+    queries: ["goals", "cycles", "reviews", "oneOnOnes", "myFeedbackTasks", "feedbackAbout"],
+    commands: [
+      "saveGoal", "setProgress", "removeGoal", "createCycle", "startCycle", "closeCycle", "publishCycle", "removeCycle", "submitSelf", "submitManager",
+      "scheduleOneOnOne", "updateOneOnOne", "completeOneOnOne", "cancelOneOnOne", "requestFeedback", "giveFeedback", "declineFeedback",
+    ],
   },
   recognition: {
     queries: ["wall", "leaderboard"],
     commands: ["give", "toggleLike", "remove"],
   },
   recruitment: {
-    queries: ["canManage", "jobs", "candidates"],
-    commands: ["saveJob", "removeJob", "addCandidate", "updateCandidate", "moveCandidate", "hire"],
+    queries: ["canManage", "jobs", "candidates", "interviews"],
+    commands: ["saveJob", "removeJob", "addCandidate", "updateCandidate", "moveCandidate", "hire", "scheduleInterview", "cancelInterview", "submitScorecard"],
   },
   lifecycle: {
     queries: ["tasks", "toggleableIds", "separations"],
-    commands: ["start", "addTask", "toggle", "removeTask", "resign", "withdraw", "review", "complete"],
+    commands: ["start", "addTask", "toggle", "removeTask", "resign", "withdraw", "review", "complete", "submitExitInterview"],
   },
   announcements: {
     queries: ["canManage", "feed"],
     commands: ["save", "acknowledge", "remove"],
   },
   documents: {
-    queries: ["documents"],
-    commands: ["save", "acknowledge", "remove"],
+    queries: ["documents", "templates", "previewLetter"],
+    commands: ["save", "acknowledge", "sign", "remove", "saveTemplate", "removeTemplate", "generateLetter"],
   },
   helpdesk: {
     queries: ["canManage", "tickets"],
@@ -99,6 +106,7 @@ export const API_CONTRACT = {
   },
   analytics: { queries: ["report"], commands: [] },
   audit: { queries: ["entries"], commands: [] },
+  reports: { queries: ["available"], commands: [] },
 } as const satisfies ContractShape;
 
 export type ApiContract = typeof API_CONTRACT;

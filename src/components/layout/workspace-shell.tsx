@@ -191,7 +191,7 @@ function UserMenu() {
   return (
     <div className="relative" ref={ref}>
       <button className="flex items-center gap-2 rounded-lg p-1 hover:bg-muted" onClick={() => setOpen((o) => !o)} aria-label="Account menu">
-        <Avatar name={user.name} className="size-8" />
+        <Avatar name={user.name} photoFileId={user.photoFileId} className="size-8" />
         <span className="hidden text-left sm:block">
           <span className="block text-sm leading-tight font-medium">{user.name}</span>
           <span className="block text-xs leading-tight text-muted-foreground">{ROLE_LABELS[user.role]}</span>

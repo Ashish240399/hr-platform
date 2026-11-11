@@ -32,9 +32,9 @@ export default function Home() {
   const { data } = useLiveQuery(async () => {
     const me = user!.id;
     const isApprover = await api.employees.isManagerOfAnyone();
-    const pending = <T extends { status: string; userId: string }>(xs: T[], status: string) =>
-      xs.filter((r) => r.status === status && r.userId !== me).length;
-    const [record, leaveReqs, regs, claims, entries, onLeave, holidays, balances, announcements, tasks] = await Promise.all([
+    const pending = <T extends { status: string; userId: string; awaitingMe?: boolean }>(xs: T[], status: string) =>
+      xs.filter((r) => ("awaitingMe" in r ? r.awaitingMe : r.status === status && r.userId !== me)).length;
+    const [record, leaveReqs, regs, claims, entries, onLeave, holidays, balances, announcements, tasks, compOffs, probations] = await Promise.all([
       can.attendance ? api.attendance.todayRecord() : undefined,
       can.leave && isApprover ? api.leave.requests() : [],
       can.attendance && isApprover ? api.attendance.regularizations() : [],
@@ -45,10 +45,13 @@ export default function Home() {
       can.leave ? api.leave.balances() : [],
       can.announcements ? api.announcements.feed() : [],
       can.onboarding ? api.lifecycle.tasks() : [],
+      can.leave && isApprover ? api.leave.compOffs() : [],
+      user!.role === "hr_admin" ? api.employees.probationsDue(14) : [],
     ]);
     return {
       record,
-      pendingLeave: pending(leaveReqs, "pending"),
+      pendingLeave: pending(leaveReqs, "pending") + pending(compOffs, "pending"),
+      probations,
       pendingReg: pending(regs, "pending"),
       pendingExp: pending(claims, "submitted"),
       pendingTime: pending(entries, "submitted"),
@@ -95,6 +98,13 @@ export default function Home() {
 
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          {data.probations.length > 0 && (
+            <Section title="Probations ending soon" actions={<span className="text-xs text-muted-foreground">Confirm or extend</span>}>
+              <ul className="divide-y">
+                {data.probations.map((u) => <li key={u.id}><Link href={`/app/employees/${u.id}`} className="flex justify-between gap-2 px-4 py-2.5 text-sm hover:bg-muted"><span>{u.name}</span><span className="text-xs text-muted-foreground">{formatDate(u.probationEndsAt)}</span></Link></li>)}
+              </ul>
+            </Section>
+          )}
           {data.myTasks.length > 0 && (
             <Section title="Your checklist" actions={<Link href="/app/onboarding" className="text-sm text-primary">Open</Link>}>
               <ul className="divide-y">

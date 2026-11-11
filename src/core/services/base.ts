@@ -1,8 +1,9 @@
 import type { z } from "zod";
 import { forbidden, notFound, validation } from "../domain/errors";
-import type { CollectionName, Collections, ModuleId, TenantEntity } from "../domain/types";
+import type { ApprovalState, CollectionName, Collections, ModuleId, TenantEntity, User } from "../domain/types";
 import type { NewEntity, Where } from "../repositories/repository";
 import { AccessPolicy } from "./access";
+import { ApprovalWorkflow } from "./approvals";
 import type { ServiceContext } from "./context";
 
 export function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -27,9 +28,11 @@ type TenantCollection = {
  */
 export abstract class TenantService {
   protected readonly access: AccessPolicy;
+  protected readonly approvals: ApprovalWorkflow;
 
   constructor(protected readonly ctx: ServiceContext, protected readonly moduleId: ModuleId) {
     this.access = new AccessPolicy(ctx);
+    this.approvals = new ApprovalWorkflow(ctx, this.access);
   }
 
   protected guard() {
@@ -74,16 +77,37 @@ export abstract class TenantService {
     this.ctx.emit(name, "delete", id);
   }
 
+  /**
+   * Records the caller may see (their scope) plus requests waiting on them
+   * from outside it, e.g. approvals delegated to them while a manager is away.
+   */
+  protected visibleOrActionable<T extends { id: string; userId: string; status: string; approval?: ApprovalState }>(all: T[], actor: User): T[] {
+    const visible = this.access.scope(all, actor);
+    const ids = new Set(visible.map((v) => v.id));
+    return [...visible, ...all.filter((i) => !ids.has(i.id) && this.approvals.canAct(actor, i))];
+  }
+
   protected requireHr() {
     const a = this.guard();
     if (a.role !== "hr_admin") throw forbidden("Only HR admins can do this");
     return a;
   }
 
+  /** In-app notification, mirrored by email unless the company switched emails off. */
   protected notify(userId: string, title: string, body: string, link?: string) {
     if (userId === this.ctx.actor()?.id) return;
-    this.ctx.repo("notifications").create({ companyId: this.ctx.companyId(), userId, title, body, link, read: false });
+    const companyId = this.ctx.companyId();
+    this.ctx.repo("notifications").create({ companyId, userId, title, body, link, read: false });
     this.ctx.emit("notifications", "create");
+    if (this.ctx.company()?.settings.emailNotifications === false) return;
+    const user = this.ctx.repo("users").findById(userId);
+    if (user && user.status !== "exited" && user.status !== "disabled")
+      this.ctx.queueEmail(user.email, this.ctx.emails.notification(title, body, link), companyId);
+  }
+
+  /** Notifies several people at once (e.g. every HR admin). */
+  protected notifyMany(userIds: string[], title: string, body: string, link?: string) {
+    for (const id of new Set(userIds)) this.notify(id, title, body, link);
   }
 
   protected audit(action: string, entity: string, details: string, entityId?: string) {

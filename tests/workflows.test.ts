@@ -94,7 +94,7 @@ describe("Hiring and exit", () => {
     const offer = c.recruitment.candidates().find((x) => x.stage === "offer")!;
     const { candidate, temporaryPassword } = c.recruitment.hire(offer.id, { joiningDate: shiftDays(today(), 14) });
     expect(candidate.stage).toBe("hired");
-    expect(temporaryPassword).toHaveLength(10);
+    expect(temporaryPassword).toHaveLength(12);
   });
 
   it("exit cannot complete while assets or tasks are open", () => {
