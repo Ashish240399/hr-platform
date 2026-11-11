@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 → **Sign in / demo** → pick a persona. Every demo
+Open http://localhost:4000 → **Sign in / demo** → pick a persona. Every demo
 account uses the password `demo1234`. Data is stored in the browser
 (`localStorage`); **Reset demo data** on the sign-in page restores it.
 

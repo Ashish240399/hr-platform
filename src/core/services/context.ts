@@ -31,7 +31,22 @@ export class ServiceContext {
 
   session(): SessionData | undefined {
     const raw = this.store.get(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as SessionData) : undefined;
+    if (!raw) return undefined;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (!value || typeof value !== "object") throw new Error("Invalid session");
+      const session = value as Record<string, unknown>;
+      if (typeof session.userId !== "string" || !session.userId.trim()) throw new Error("Invalid session");
+      if (session.impersonatorId !== undefined && (typeof session.impersonatorId !== "string" || !session.impersonatorId.trim()))
+        throw new Error("Invalid session");
+      return {
+        userId: session.userId,
+        ...(typeof session.impersonatorId === "string" ? { impersonatorId: session.impersonatorId } : {}),
+      };
+    } catch {
+      this.store.remove(SESSION_KEY);
+      return undefined;
+    }
   }
   setSession(s: SessionData | undefined) {
     if (s) this.store.set(SESSION_KEY, JSON.stringify(s));

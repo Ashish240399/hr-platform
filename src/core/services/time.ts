@@ -94,6 +94,8 @@ export class AttendanceService extends TenantService {
   adminMark(userId: string, date: string, status: AttendanceStatus, note?: string): AttendanceRecord {
     this.requireHr();
     parse(isoDate, date);
+    const user = this.ctx.repo("users").findById(userId);
+    if (!user || user.companyId !== this.ctx.companyId()) throw validation("Employee not found");
     const s = this.settings();
     const existing = this.list("attendance", { userId, date })[0];
     const data = {

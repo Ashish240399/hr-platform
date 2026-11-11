@@ -30,12 +30,6 @@ export class AuthService {
     return user;
   }
 
-  loginAs(userId: string): User {
-    const user = this.ctx.repo("users").findById(userId);
-    if (!user) throw notFound("User");
-    return this.login(user.email, user.password);
-  }
-
   logout() {
     this.ctx.setSession(undefined);
   }

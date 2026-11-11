@@ -83,6 +83,7 @@ export class PlatformService {
   /* ---------------------------- plans ---------------------------- */
 
   plans(includeArchived = false): Plan[] {
+    this.owner();
     return this.ctx
       .repo("plans")
       .findAll({ orderBy: { field: "sortOrder" } })
@@ -90,6 +91,7 @@ export class PlatformService {
   }
 
   plan(id: string): Plan {
+    this.owner();
     const p = this.ctx.repo("plans").findById(id);
     if (!p) throw notFound("Plan");
     return p;
@@ -152,6 +154,7 @@ export class PlatformService {
   }
 
   metrics(company: Company): CompanyMetrics {
+    this.owner();
     const plan = this.ctx.repo("plans").findById(company.planId);
     const employees = this.ctx
       .repo("users")
