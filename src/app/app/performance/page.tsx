@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CalendarClock, MessageSquareQuote, Plus, Star, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section, useForm } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -111,13 +112,17 @@ export default function PerformancePage() {
           <div>
             <h2 className="mb-2 text-sm font-semibold">My goals</h2>
             {data.goals.filter((g) => g.userId === user.id).length === 0 ? <Card><EmptyState title="No goals yet" /></Card> :
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{data.goals.filter((g) => g.userId === user.id).map(goalCard)}</div>}
+              <Paginated items={data.goals.filter((g) => g.userId === user.id)} label="goals" variant="card">{(pageItems) => (
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{pageItems.map(goalCard)}</div>
+              )}</Paginated>}
           </div>
           {isApprover && (
             <div>
               <h2 className="mb-2 text-sm font-semibold">Team goals</h2>
               {data.goals.filter((g) => g.userId !== user.id).length === 0 ? <Card><EmptyState title="No team goals" /></Card> :
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{data.goals.filter((g) => g.userId !== user.id).map(goalCard)}</div>}
+                <Paginated items={data.goals.filter((g) => g.userId !== user.id)} label="goals" variant="card">{(pageItems) => (
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{pageItems.map(goalCard)}</div>
+                )}</Paginated>}
             </div>
           )}
         </div>
@@ -127,41 +132,45 @@ export default function PerformancePage() {
         <div className="space-y-5">
           <Section title="My reviews">
             {myReviews.length === 0 ? <EmptyState title="No reviews yet" /> : (
-              <ul className="divide-y">
-                {myReviews.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                    <div className="text-sm">
-                      <p className="font-medium">{cycleName(r.cycleId)}</p>
-                      <p className="text-xs text-muted-foreground">Reviewer: {people.name(r.reviewerId)}</p>
-                      {r.status === "published" && <div className="mt-1 flex items-center gap-2"><Stars value={r.finalRating} /><span className="text-muted-foreground">{r.managerComment}</span></div>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={r.status} />
-                      {r.status === "pending_self" && cycleStatus(r.cycleId) === "active" && <Button size="sm" onClick={() => openReview(r, "self")}>Write self review</Button>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <Paginated items={myReviews} label="reviews">{(pageItems) => (
+                <ul className="divide-y">
+                  {pageItems.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="text-sm">
+                        <p className="font-medium">{cycleName(r.cycleId)}</p>
+                        <p className="text-xs text-muted-foreground">Reviewer: {people.name(r.reviewerId)}</p>
+                        {r.status === "published" && <div className="mt-1 flex items-center gap-2"><Stars value={r.finalRating} /><span className="text-muted-foreground">{r.managerComment}</span></div>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={r.status} />
+                        {r.status === "pending_self" && cycleStatus(r.cycleId) === "active" && <Button size="sm" onClick={() => openReview(r, "self")}>Write self review</Button>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}</Paginated>
             )}
           </Section>
           {isApprover && (
             <Section title="Team reviews">
               {teamReviews.length === 0 ? <EmptyState title="No team reviews" /> : (
-                <ul className="divide-y">
-                  {teamReviews.map((r) => (
-                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <div className="text-sm">
-                        <p className="font-medium">{people.name(r.userId)} <span className="font-normal text-muted-foreground">· {cycleName(r.cycleId)}</span></p>
-                        {r.selfRating && <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">Self: <Stars value={r.selfRating} /></div>}
-                        {r.managerRating && <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">Manager: <Stars value={r.managerRating} /></div>}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <StatusBadge status={r.status} />
-                        {r.status === "pending_manager" && cycleStatus(r.cycleId) === "active" && <Button size="sm" onClick={() => openReview(r, "manager")}>Review</Button>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <Paginated items={teamReviews} label="reviews">{(pageItems) => (
+                  <ul className="divide-y">
+                    {pageItems.map((r) => (
+                      <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="text-sm">
+                          <p className="font-medium">{people.name(r.userId)} <span className="font-normal text-muted-foreground">· {cycleName(r.cycleId)}</span></p>
+                          {r.selfRating && <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">Self: <Stars value={r.selfRating} /></div>}
+                          {r.managerRating && <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">Manager: <Stars value={r.managerRating} /></div>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={r.status} />
+                          {r.status === "pending_manager" && cycleStatus(r.cycleId) === "active" && <Button size="sm" onClick={() => openReview(r, "manager")}>Review</Button>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}</Paginated>
               )}
             </Section>
           )}
@@ -172,28 +181,30 @@ export default function PerformancePage() {
       {tab === "feedback" && <FeedbackPanel tasks={data.feedbackTasks} aboutMe={data.aboutMe} team={data.team} cycles={data.cycles} isApprover={isApprover} />}
 
       {tab === "cycles" && isHr && (
-        <div className="grid gap-3 md:grid-cols-2">
-          {data.cycles.length === 0 && <Card className="md:col-span-2"><EmptyState title="No review cycles" /></Card>}
-          {data.cycles.map((c) => {
-            const rs = data.reviews.filter((r) => r.cycleId === c.id);
-            const done = rs.filter((r) => r.status === "completed" || r.status === "published").length;
-            return (
-              <Card key={c.id} className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div><p className="font-semibold">{c.name}</p><p className="text-xs text-muted-foreground">{formatDate(c.periodStart)} – {formatDate(c.periodEnd)}</p></div>
-                  <StatusBadge status={c.status} />
-                </div>
-                {rs.length > 0 && <div className="mt-3"><div className="mb-1 flex justify-between text-xs"><span>{done} of {rs.length} complete</span></div><Progress value={(done / rs.length) * 100} /></div>}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {c.status === "draft" && <><Button size="sm" onClick={() => run(() => api.performance.startCycle(c.id), "Cycle started")}>Start cycle</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.performance.removeCycle(c.id), "Deleted")}>Delete</Button></>}
-                  {c.status === "active" && <ConfirmButton size="sm" variant="outline" title="Close the cycle?" description="No more reviews can be submitted." confirmLabel="Close" onConfirm={() => run(() => api.performance.closeCycle(c.id), "Cycle closed")}>Close cycle</ConfirmButton>}
-                  {c.status === "closed" && <ConfirmButton size="sm" title="Publish results?" description="Completed reviews become visible to employees and are locked." confirmLabel="Publish" onConfirm={() => run(() => api.performance.publishCycle(c.id), "Results published")}>Publish & lock</ConfirmButton>}
-                  {c.status === "published" && <Badge tone="violet">Locked</Badge>}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+        <Paginated items={data.cycles} label="cycles" variant="card">{(pageItems) => (
+          <div className="grid gap-3 md:grid-cols-2">
+            {data.cycles.length === 0 && <Card className="md:col-span-2"><EmptyState title="No review cycles" /></Card>}
+            {pageItems.map((c) => {
+              const rs = data.reviews.filter((r) => r.cycleId === c.id);
+              const done = rs.filter((r) => r.status === "completed" || r.status === "published").length;
+              return (
+                <Card key={c.id} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div><p className="font-semibold">{c.name}</p><p className="text-xs text-muted-foreground">{formatDate(c.periodStart)} – {formatDate(c.periodEnd)}</p></div>
+                    <StatusBadge status={c.status} />
+                  </div>
+                  {rs.length > 0 && <div className="mt-3"><div className="mb-1 flex justify-between text-xs"><span>{done} of {rs.length} complete</span></div><Progress value={(done / rs.length) * 100} /></div>}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {c.status === "draft" && <><Button size="sm" onClick={() => run(() => api.performance.startCycle(c.id), "Cycle started")}>Start cycle</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.performance.removeCycle(c.id), "Deleted")}>Delete</Button></>}
+                    {c.status === "active" && <ConfirmButton size="sm" variant="outline" title="Close the cycle?" description="No more reviews can be submitted." confirmLabel="Close" onConfirm={() => run(() => api.performance.closeCycle(c.id), "Cycle closed")}>Close cycle</ConfirmButton>}
+                    {c.status === "closed" && <ConfirmButton size="sm" title="Publish results?" description="Completed reviews become visible to employees and are locked." confirmLabel="Publish" onConfirm={() => run(() => api.performance.publishCycle(c.id), "Results published")}>Publish & lock</ConfirmButton>}
+                    {c.status === "published" && <Badge tone="violet">Locked</Badge>}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}</Paginated>
       )}
 
       <Dialog open={goalOpen} onClose={() => setGoalOpen(false)} title="New goal"
@@ -256,17 +267,19 @@ function OneOnOnes({ meetings, team, isApprover }: { meetings: OneOnOne[]; team:
     <>
       <Section title="1:1 meetings" actions={isApprover && <Button size="sm" onClick={() => setScheduling({ userId: team[0]?.id ?? "", date: today(), agenda: "" })}><CalendarClock /> Schedule</Button>}>
         {meetings.length === 0 ? <EmptyState title="No 1:1s yet" description={isApprover ? "Schedule regular check-ins with your reports." : "Your manager schedules 1:1s with you."} /> : (
-          <ul className="divide-y">
-            {meetings.map((m) => (
-              <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div>
-                  <p className="font-medium">{m.managerId === user?.id ? people.name(m.userId) : people.name(m.managerId)} <span className="font-normal text-muted-foreground">· {formatDate(m.date, "EEE d MMM yyyy")}</span></p>
-                  <p className="text-muted-foreground">{m.agenda || "No agenda yet"}{m.actionItems.length > 0 && ` · ${m.actionItems.filter((a) => a.done).length}/${m.actionItems.length} actions done`}</p>
-                </div>
-                <div className="flex items-center gap-2"><StatusBadge status={m.status} /><Button size="sm" variant="outline" onClick={() => start(m)}>Open</Button></div>
-              </li>
-            ))}
-          </ul>
+          <Paginated items={meetings} label="meetings">{(pageItems) => (
+            <ul className="divide-y">
+              {pageItems.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div>
+                    <p className="font-medium">{m.managerId === user?.id ? people.name(m.userId) : people.name(m.managerId)} <span className="font-normal text-muted-foreground">· {formatDate(m.date, "EEE d MMM yyyy")}</span></p>
+                    <p className="text-muted-foreground">{m.agenda || "No agenda yet"}{m.actionItems.length > 0 && ` · ${m.actionItems.filter((a) => a.done).length}/${m.actionItems.length} actions done`}</p>
+                  </div>
+                  <div className="flex items-center gap-2"><StatusBadge status={m.status} /><Button size="sm" variant="outline" onClick={() => start(m)}>Open</Button></div>
+                </li>
+              ))}
+            </ul>
+          )}</Paginated>
         )}
       </Section>
 
@@ -336,25 +349,27 @@ function FeedbackPanel({ tasks, aboutMe, team, cycles, isApprover }: {
     <div className="grid gap-5 lg:grid-cols-2">
       <Section title="Feedback requested from you">
         {open.length === 0 ? <EmptyState title="Nothing waiting" /> : (
-          <ul className="divide-y">
-            {open.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                <div><p className="font-medium">About {people.name(f.subjectId)}</p><p className="text-muted-foreground">Asked by {people.name(f.requestedBy)}{f.anonymous && " · anonymous"}{f.message && ` · “${f.message}”`}</p></div>
-                <div className="flex gap-2"><Button size="sm" onClick={() => setGiving({ id: f.id, subject: people.name(f.subjectId), rating: 0, strengths: "", improvements: "" })}>Give feedback</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.performance.declineFeedback(f.id), "Declined")}>Decline</Button></div>
-              </li>
-            ))}
-          </ul>
+          <Paginated items={open} label="requests">{(pageItems) => (
+            <ul className="divide-y">
+              {pageItems.map((f) => (
+                <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <div><p className="font-medium">About {people.name(f.subjectId)}</p><p className="text-muted-foreground">Asked by {people.name(f.requestedBy)}{f.anonymous && " · anonymous"}{f.message && ` · “${f.message}”`}</p></div>
+                  <div className="flex gap-2"><Button size="sm" onClick={() => setGiving({ id: f.id, subject: people.name(f.subjectId), rating: 0, strengths: "", improvements: "" })}>Give feedback</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.performance.declineFeedback(f.id), "Declined")}>Decline</Button></div>
+                </li>
+              ))}
+            </ul>
+          )}</Paginated>
         )}
       </Section>
       <Section title="Feedback about me" actions={<Button size="sm" variant="outline" onClick={() => setRequest({ subjectId: user!.id, reviewerIds: [], message: "", anonymous: true, cycleId: "" })}><MessageSquareQuote /> Ask for feedback</Button>}>
-        {aboutMe.length === 0 ? <EmptyState title="No feedback yet" description="Ask colleagues for 360° feedback." /> : <ul className="divide-y">{aboutMe.map(card)}</ul>}
+        {aboutMe.length === 0 ? <EmptyState title="No feedback yet" description="Ask colleagues for 360° feedback." /> : <Paginated items={aboutMe} label="feedback">{(pageItems) => <ul className="divide-y">{pageItems.map(card)}</ul>}</Paginated>}
       </Section>
       {isApprover && team.length > 0 && (
         <Section title="Team feedback" className="lg:col-span-2" actions={<div className="flex gap-2">
           <Select className="h-8 w-48 text-xs" value={viewing ?? ""} onChange={(e) => setViewing(e.target.value || undefined)} aria-label="Team member"><option value="">View feedback for…</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
           <Button size="sm" variant="outline" onClick={() => setRequest({ subjectId: viewing ?? team[0].id, reviewerIds: [], message: "", anonymous: false, cycleId: "" })}>Request 360°</Button>
         </div>}>
-          {!viewing ? <p className="p-4 text-sm text-muted-foreground">Pick a team member to see their feedback.</p> : (aboutReport ?? []).length === 0 ? <EmptyState title="No feedback yet" /> : <ul className="divide-y">{(aboutReport ?? []).map(card)}</ul>}
+          {!viewing ? <p className="p-4 text-sm text-muted-foreground">Pick a team member to see their feedback.</p> : (aboutReport ?? []).length === 0 ? <EmptyState title="No feedback yet" /> : <Paginated items={(aboutReport ?? [])} label="feedback" resetKey={viewing}>{(pageItems) => <ul className="divide-y">{pageItems.map(card)}</ul>}</Paginated>}
         </Section>
       )}
 

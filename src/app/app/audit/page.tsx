@@ -2,24 +2,38 @@
 
 import * as React from "react";
 import { EmptyState, PageHeader, Section } from "@/components/shared";
+import { DataPagination } from "@/components/shared/data-pagination";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/form";
+import { Input, Select } from "@/components/ui/form";
 import { Table, Td } from "@/components/ui/misc";
 import { ExportButton } from "@/components/workspace/files";
-import { useLiveQuery } from "@/hooks/use-live-query";
+import { useDebouncedValue, usePagedQuery } from "@/hooks/use-pagination";
 import { usePeople } from "@/hooks/use-people";
 import { api } from "@/lib/api/client";
 
 export default function AuditPage() {
   const people = usePeople();
   const [q, setQ] = React.useState("");
-  const { data = [] } = useLiveQuery(() => api.audit.entries());
-  const list = data.filter((e) => `${e.action} ${e.details} ${people.name(e.actorId)}`.toLowerCase().includes(q.toLowerCase()));
+  const search = useDebouncedValue(q);
+  const [actor, setActor] = React.useState("");
+  const { data: page, pager } = usePagedQuery(
+    (req) => api.paged.audit.entries(req),
+    { q: search, searchIn: ["action", "details"], filter: actor ? { actorId: actor } : undefined },
+    [search, actor],
+    { pageSize: 20 },
+  );
+  const list = page?.items ?? [];
   return (
     <>
       <PageHeader title="Audit log" description="Sensitive changes: salaries, roles, approvals, payroll locks, exits." actions={<ExportButton dataset="audit" label="Export" size="md" />} />
-      <Input className="mb-4 max-w-sm" placeholder="Filter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter" />
-      <Section title={`${list.length} entries`}>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Input className="max-w-sm" placeholder="Filter action or details" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter" />
+        <Select className="w-auto" value={actor} onChange={(e) => setActor(e.target.value)} aria-label="Who">
+          <option value="">Everyone</option>
+          {people.all.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </Select>
+      </div>
+      <Section title={`${pager.total} entries`}>
         {list.length === 0 ? <EmptyState title="Nothing logged yet" /> : (
           <Table head={["When", "Who", "Action", "Details"]}>
             {list.map((e) => (
@@ -32,6 +46,7 @@ export default function AuditPage() {
             ))}
           </Table>
         )}
+        <DataPagination {...pager} label="entries" />
       </Section>
     </>
   );

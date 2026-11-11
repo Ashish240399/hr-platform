@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Plus } from "lucide-react";
 import { EmptyState, PageHeader, Section, StatCard, useForm } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -54,21 +55,23 @@ export default function ExpensesPage() {
       </div>
       <Section title={tab === "mine" ? "My claims" : "Claims to review"}>
         {list.length === 0 ? <EmptyState title="No claims" /> : (
-          <Table head={[...(tab === "team" ? ["Employee"] : []), "Claim", "Category", "Date", "Amount", "Status", ""]}>
-            {list.map((c) => (
-              <tr key={c.id}>
-                {tab === "team" && <Td className="font-medium">{people.name(c.userId)}</Td>}
-                <Td>{c.title}{c.reviewNote && <p className="text-xs text-muted-foreground">{c.reviewNote}</p>}{c.receiptFileId && <FileLink id={c.receiptFileId} name="Receipt" className="text-xs" />}</Td>
-                <Td>{humanize(c.category)}</Td><Td>{formatDate(c.date, "d MMM")}</Td><Td className="font-medium">{money(c.amount)}</Td>
-                <Td><StatusBadge status={c.status} label={c.status === "submitted" && c.approval && c.approval.steps.length > 1 ? `Step ${c.approval.current + 1}/${c.approval.steps.length}` : c.paidInRunId ? "Paid in payroll" : undefined} /></Td>
-                <Td>
-                  {tab === "mine" && c.status === "submitted" && <Button size="sm" variant="ghost" onClick={() => run(() => api.expenses.withdraw(c.id), "Claim withdrawn")}>Withdraw</Button>}
-                  {tab === "team" && c.awaitingMe && <ApproveButtons onApprove={() => run(() => api.expenses.review(c.id, true), "Approved")} onReject={() => run(() => api.expenses.review(c.id, false), "Rejected")} />}
-                  {tab === "team" && c.status === "approved" && isFinance && <Button size="sm" variant="success" onClick={() => run(() => api.expenses.reimburse(c.id), "Reimbursed")}>Reimburse</Button>}
-                </Td>
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={list} label="claims" resetKey={tab}>{(pageItems) => (
+            <Table head={[...(tab === "team" ? ["Employee"] : []), "Claim", "Category", "Date", "Amount", "Status", ""]}>
+              {pageItems.map((c) => (
+                <tr key={c.id}>
+                  {tab === "team" && <Td className="font-medium">{people.name(c.userId)}</Td>}
+                  <Td>{c.title}{c.reviewNote && <p className="text-xs text-muted-foreground">{c.reviewNote}</p>}{c.receiptFileId && <FileLink id={c.receiptFileId} name="Receipt" className="text-xs" />}</Td>
+                  <Td>{humanize(c.category)}</Td><Td>{formatDate(c.date, "d MMM")}</Td><Td className="font-medium">{money(c.amount)}</Td>
+                  <Td><StatusBadge status={c.status} label={c.status === "submitted" && c.approval && c.approval.steps.length > 1 ? `Step ${c.approval.current + 1}/${c.approval.steps.length}` : c.paidInRunId ? "Paid in payroll" : undefined} /></Td>
+                  <Td>
+                    {tab === "mine" && c.status === "submitted" && <Button size="sm" variant="ghost" onClick={() => run(() => api.expenses.withdraw(c.id), "Claim withdrawn")}>Withdraw</Button>}
+                    {tab === "team" && c.awaitingMe && <ApproveButtons onApprove={() => run(() => api.expenses.review(c.id, true), "Approved")} onReject={() => run(() => api.expenses.review(c.id, false), "Rejected")} />}
+                    {tab === "team" && c.status === "approved" && isFinance && <Button size="sm" variant="success" onClick={() => run(() => api.expenses.reimburse(c.id), "Reimbursed")}>Reimburse</Button>}
+                  </Td>
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         )}
       </Section>
       <Dialog open={open} onClose={() => setOpen(false)} title="New expense claim"

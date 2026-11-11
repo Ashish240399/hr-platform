@@ -1,4 +1,5 @@
 import { API_CONTRACT, type ApiContract, type ApiEnvelope, type ResourceName, type SessionPayload } from "@/api/contract";
+import { toSearchParams, type Page, type PageRequest } from "@/api/pagination";
 import type { ServiceContainer } from "@/core/container";
 import type { FilePurpose } from "@/core/domain/types";
 import type { PublicJob } from "@/core/services/careers";
@@ -66,6 +67,14 @@ export class ApiClient {
   query<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
     const qs = args.length ? `?args=${encodeURIComponent(JSON.stringify(args))}` : "";
     return this.send<T>("GET", this.path(resource, action) + qs);
+  }
+
+  /** One page of a list query; filtering, search and slicing run on the server. */
+  page<T>(resource: string, action: string, req: PageRequest, args: unknown[] = []): Promise<Page<T>> {
+    const params = toSearchParams(req);
+    if (args.length) params.set("args", JSON.stringify(args));
+    const qs = params.toString();
+    return this.send<Page<T>>("GET", this.path(resource, action) + (qs ? `?${qs}` : ""));
   }
 
   async command<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
@@ -158,7 +167,29 @@ export type RemoteApi = {
   [R in ResourceName]: { [M in ExposedMethod<R>]: Remote<ServiceContainer[R][M & keyof ServiceContainer[R]]> };
 };
 
-function createApi(client: ApiClient): RemoteApi {
+type PagedRemote<F> = F extends (...args: infer A) => infer R
+  ? Awaited<R> extends readonly (infer E)[]
+    ? (req: PageRequest, ...args: A) => Promise<Page<E>>
+    : never
+  : never;
+type ListQuery<R extends ResourceName> = {
+  [M in ApiContract[R]["queries"][number]]: PagedRemote<ServiceContainer[R][M & keyof ServiceContainer[R]]> extends never ? never : M;
+}[ApiContract[R]["queries"][number]];
+
+/** `api.paged.employees.directory({ page: 2, q: "ria" }, true)`: the same query, one page at a time. */
+export type PagedApi = {
+  [R in ResourceName]: { [M in ListQuery<R>]: PagedRemote<ServiceContainer[R][M & keyof ServiceContainer[R]]> };
+};
+
+function createPagedApi(client: ApiClient): PagedApi {
+  const out: Record<string, Record<string, (req: PageRequest, ...args: unknown[]) => Promise<unknown>>> = {};
+  for (const [resource, spec] of Object.entries(API_CONTRACT) as [string, { queries: readonly string[] }][]) {
+    out[resource] = Object.fromEntries(spec.queries.map((q) => [q, (req: PageRequest, ...args: unknown[]) => client.page(resource, q, req, args)]));
+  }
+  return out as unknown as PagedApi;
+}
+
+function createApi(client: ApiClient): RemoteApi & { paged: PagedApi } {
   const out: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>> = {};
   for (const [resource, spec] of Object.entries(API_CONTRACT) as [string, { queries: readonly string[]; commands: readonly string[] }][]) {
     const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -166,7 +197,7 @@ function createApi(client: ApiClient): RemoteApi {
     for (const c of spec.commands) methods[c] = (...args) => client.command(resource, c, args);
     out[resource] = methods;
   }
-  return out as unknown as RemoteApi;
+  return Object.assign(out as unknown as RemoteApi, { paged: createPagedApi(client) });
 }
 
 export const apiClient = new ApiClient();

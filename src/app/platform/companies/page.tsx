@@ -11,6 +11,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
+import { useDebouncedValue, usePagedQuery } from "@/hooks/use-pagination";
+import { DataPagination } from "@/components/shared/data-pagination";
 import type { CompanyTemplateId, ModuleId } from "@/core/domain/types";
 import { COMPANY_TEMPLATES, MODULES, ModuleCatalog } from "@/core/modules/catalog";
 import { money } from "@/lib/utils";
@@ -19,11 +21,16 @@ import { api } from "@/lib/api/client";
 export default function CompaniesPage() {
   const [q, setQ] = React.useState("");
   const [open, setOpen] = React.useState(false);
-  const { data = [] } = useLiveQuery(async () => {
-    const companies = await api.platform.companies();
-    return Promise.all(companies.map((c) => api.platform.metrics(c)));
-  });
-  const list = data.filter((m) => m.company.name.toLowerCase().includes(q.toLowerCase()));
+  const search = useDebouncedValue(q);
+  const { data, pager } = usePagedQuery(
+    async (req) => {
+      const page = await api.paged.platform.companies(req);
+      return { ...page, items: await Promise.all(page.items.map((c) => api.platform.metrics(c))) };
+    },
+    { q: search, searchIn: ["name", "slug", "industry"] },
+    [search],
+  );
+  const list = data?.items ?? [];
 
   return (
     <>
@@ -32,7 +39,7 @@ export default function CompaniesPage() {
         <Search className="absolute top-3 left-3 size-4 text-muted-foreground" />
         <Input placeholder="Search companies" className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search companies" />
       </div>
-      {list.length === 0 && <Card><EmptyState title="No companies found" /></Card>}
+      {data && list.length === 0 && <Card><EmptyState title="No companies found" /></Card>}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {list.map((m) => (
           <Link key={m.company.id} href={`/platform/companies/${m.company.id}`}>
@@ -54,6 +61,7 @@ export default function CompaniesPage() {
           </Link>
         ))}
       </div>
+      {pager.total > 0 && <Card className="mt-4"><DataPagination {...pager} label="companies" className="border-t-0" /></Card>}
       <CreateCompanyDialog open={open} onClose={() => setOpen(false)} />
     </>
   );

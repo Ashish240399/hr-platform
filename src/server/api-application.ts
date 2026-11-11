@@ -1,3 +1,4 @@
+import { PageRequestError, paginate, parsePageRequest, type PageRequest } from "@/api/pagination";
 import { createContainer } from "@/core/container";
 import { ExportsController } from "./controllers/exports-controller";
 import { FilesController } from "./controllers/files-controller";
@@ -40,7 +41,8 @@ export interface ApiProviders {
  *   4. opens a unit of work over the database and builds request-scoped services,
  *   5. runs the action, commits only the changed documents (nothing on error),
  *   6. sends the emails the request queued, runs after-commit tasks,
- *   7. serializes the result (JSON with secrets stripped, or a file) and updates the cookie.
+ *   7. serializes the result (JSON with secrets stripped, or a file) and updates the cookie;
+ *      a list query called with pagination params returns one `Page` of it.
  */
 export class ApiApplication {
   private readonly router: ApiRouter;
@@ -94,6 +96,7 @@ export class ApiApplication {
       const action = this.router.resolve(resource, actionName ?? "index", method);
       if (method === "POST") this.assertSameOrigin(req, url, !!action.multipart);
 
+      const pageRequest = method === "GET" ? this.pageRequest(url) : undefined;
       let args: unknown[] = [];
       let form: FormData | undefined;
       if (action.multipart) form = await this.formBody(req);
@@ -112,7 +115,7 @@ export class ApiApplication {
           services, args, form, request: req, ip, storage: this.storage, exporters: this.exporters,
           afterCommit: (task) => after.push(task),
         });
-        const result = raw instanceof BinaryResult ? raw : ResponseSerializer.serialize(raw);
+        const result = raw instanceof BinaryResult ? raw : this.page(ResponseSerializer.serialize(raw), pageRequest);
         const changes = uow.changes();
         if (!isEmptyChangeSet(changes)) {
           await this.driver.apply(changes);
@@ -191,6 +194,22 @@ export class ApiApplication {
   private queryArgs(url: URL): unknown[] {
     const raw = url.searchParams.get("args");
     return raw ? this.normalize(this.parseJson(raw)) : [];
+  }
+
+  private pageRequest(url: URL): PageRequest | undefined {
+    try {
+      return parsePageRequest(url.searchParams);
+    } catch (e) {
+      if (e instanceof PageRequestError) throw new HttpError(400, "BAD_REQUEST", e.message);
+      throw e;
+    }
+  }
+
+  /** Applies pagination to a serialized list result (after secrets are stripped). */
+  private page(result: unknown, req: PageRequest | undefined): unknown {
+    if (!req) return result;
+    if (!Array.isArray(result)) throw new HttpError(400, "BAD_REQUEST", "This endpoint does not return a list, so it cannot be paginated");
+    return paginate(result, req);
   }
 
   private async bodyArgs(req: Request): Promise<unknown[]> {

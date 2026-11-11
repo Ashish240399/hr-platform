@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CheckCircle2, Circle, LogOut, Plus } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -50,60 +51,64 @@ export default function OnboardingPage() {
 
       {tab !== "exits" && (
         byUser.length === 0 ? <Card><EmptyState title={`No ${tab} checklists`} /></Card> : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {byUser.map((uid) => {
-              const list = tasks.filter((t) => t.userId === uid);
-              const done = list.filter((t) => t.done).length;
-              return (
-                <Section key={uid} title={people.name(uid)} actions={isHr && <Button size="sm" variant="ghost" onClick={() => setNewTask({ userId: uid, kind: kind as ChecklistKind, title: "", owner: "hr" })}><Plus /> Task</Button>}>
-                  <div className="px-4 pt-3"><div className="mb-1 flex justify-between text-xs text-muted-foreground"><span>{done} of {list.length} done</span>{people.byId.get(uid)?.joiningDate && tab === "onboarding" && <span>Joined {formatDate(people.byId.get(uid)!.joiningDate)}</span>}</div><Progress value={(done / list.length) * 100} /></div>
-                  <ul className="divide-y">
-                    {list.map((t) => {
-                      const can = data.canToggle.has(t.id);
-                      return (
-                        <li key={t.id} className="flex items-center gap-3 px-4 py-2.5">
-                          <button disabled={!can} onClick={() => run(() => api.lifecycle.toggle(t.id))} aria-label={t.done ? "Mark not done" : "Mark done"} className="disabled:opacity-40">
-                            {t.done ? <CheckCircle2 className="size-5 text-success" /> : <Circle className="size-5 text-muted-foreground" />}
-                          </button>
-                          <span className={cn("flex-1 text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
-                          <Badge>{t.owner.toUpperCase()}</Badge>
-                          <span className={cn("w-16 text-right text-xs", !t.done && t.dueDate && t.dueDate < today() ? "text-danger" : "text-muted-foreground")}>{formatDate(t.dueDate, "d MMM")}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </Section>
-              );
-            })}
-          </div>
+          <Paginated items={byUser} label="people" variant="card">{(pageItems) => (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {pageItems.map((uid) => {
+                const list = tasks.filter((t) => t.userId === uid);
+                const done = list.filter((t) => t.done).length;
+                return (
+                  <Section key={uid} title={people.name(uid)} actions={isHr && <Button size="sm" variant="ghost" onClick={() => setNewTask({ userId: uid, kind: kind as ChecklistKind, title: "", owner: "hr" })}><Plus /> Task</Button>}>
+                    <div className="px-4 pt-3"><div className="mb-1 flex justify-between text-xs text-muted-foreground"><span>{done} of {list.length} done</span>{people.byId.get(uid)?.joiningDate && tab === "onboarding" && <span>Joined {formatDate(people.byId.get(uid)!.joiningDate)}</span>}</div><Progress value={(done / list.length) * 100} /></div>
+                    <ul className="divide-y">
+                      {list.map((t) => {
+                        const can = data.canToggle.has(t.id);
+                        return (
+                          <li key={t.id} className="flex items-center gap-3 px-4 py-2.5">
+                            <button disabled={!can} onClick={() => run(() => api.lifecycle.toggle(t.id))} aria-label={t.done ? "Mark not done" : "Mark done"} className="disabled:opacity-40">
+                              {t.done ? <CheckCircle2 className="size-5 text-success" /> : <Circle className="size-5 text-muted-foreground" />}
+                            </button>
+                            <span className={cn("flex-1 text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
+                            <Badge>{t.owner.toUpperCase()}</Badge>
+                            <span className={cn("w-16 text-right text-xs", !t.done && t.dueDate && t.dueDate < today() ? "text-danger" : "text-muted-foreground")}>{formatDate(t.dueDate, "d MMM")}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </Section>
+                );
+              })}
+            </div>
+          )}</Paginated>
         )
       )}
 
       {tab === "exits" && (
         <Section title="Resignations">
           {data.separations.length === 0 ? <EmptyState title="No resignations" /> : (
-            <ul className="divide-y">
-              {data.separations.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    <Avatar name={people.name(s.userId)} className="size-8" />
-                    <div className="text-sm">
-                      <p className="font-medium">{people.name(s.userId)} <span className="font-normal text-muted-foreground">· last day {formatDate(s.lastWorkingDay)}</span></p>
-                      <p className="text-muted-foreground">{s.reason}</p>
-                      {s.exitInterview && (isHr || s.userId === user.id) && <p className="mt-1 text-xs text-muted-foreground">Exit interview: {humanize(s.exitInterview.primaryReason)} · {s.exitInterview.rating}/5 · {s.exitInterview.wouldRejoin ? "would rejoin" : "would not rejoin"}{isHr && ` — “${s.exitInterview.feedback}”`}</p>}
-                      {isHr && s.status === "approved" && <p className="mt-1 text-xs text-muted-foreground">Full & final settlement: Payroll → Full & final</p>}
+            <Paginated items={data.separations} label="separations">{(pageItems) => (
+              <ul className="divide-y">
+                {pageItems.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={people.name(s.userId)} className="size-8" />
+                      <div className="text-sm">
+                        <p className="font-medium">{people.name(s.userId)} <span className="font-normal text-muted-foreground">· last day {formatDate(s.lastWorkingDay)}</span></p>
+                        <p className="text-muted-foreground">{s.reason}</p>
+                        {s.exitInterview && (isHr || s.userId === user.id) && <p className="mt-1 text-xs text-muted-foreground">Exit interview: {humanize(s.exitInterview.primaryReason)} · {s.exitInterview.rating}/5 · {s.exitInterview.wouldRejoin ? "would rejoin" : "would not rejoin"}{isHr && ` — “${s.exitInterview.feedback}”`}</p>}
+                        {isHr && s.status === "approved" && <p className="mt-1 text-xs text-muted-foreground">Full & final settlement: Payroll → Full & final</p>}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={s.status} />
-                    {isHr && s.status === "pending" && <><Button size="sm" variant="success" onClick={() => run(() => api.lifecycle.review(s.id, true), "Accepted; exit checklist created")}>Accept</Button><Button size="sm" variant="outline" onClick={() => run(() => api.lifecycle.review(s.id, false), "Rejected")}>Reject</Button></>}
-                    {isHr && s.status === "approved" && <ConfirmButton size="sm" title="Complete exit?" description="The account is deactivated and the seat is freed. All exit tasks must be done and assets returned." confirmLabel="Complete exit" onConfirm={() => run(() => api.lifecycle.complete(s.id), "Exit completed")}>Complete exit</ConfirmButton>}
-                    {s.userId === user.id && s.status === "pending" && <Button size="sm" variant="ghost" onClick={() => run(() => api.lifecycle.withdraw(s.id), "Resignation withdrawn")}>Withdraw</Button>}
-                    {s.userId === user.id && s.status === "approved" && !s.exitInterview && <Button size="sm" onClick={() => setExit({ id: s.id, v: { primaryReason: "growth", wouldRejoin: true, rating: 4, feedback: "" } })}>Exit interview</Button>}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={s.status} />
+                      {isHr && s.status === "pending" && <><Button size="sm" variant="success" onClick={() => run(() => api.lifecycle.review(s.id, true), "Accepted; exit checklist created")}>Accept</Button><Button size="sm" variant="outline" onClick={() => run(() => api.lifecycle.review(s.id, false), "Rejected")}>Reject</Button></>}
+                      {isHr && s.status === "approved" && <ConfirmButton size="sm" title="Complete exit?" description="The account is deactivated and the seat is freed. All exit tasks must be done and assets returned." confirmLabel="Complete exit" onConfirm={() => run(() => api.lifecycle.complete(s.id), "Exit completed")}>Complete exit</ConfirmButton>}
+                      {s.userId === user.id && s.status === "pending" && <Button size="sm" variant="ghost" onClick={() => run(() => api.lifecycle.withdraw(s.id), "Resignation withdrawn")}>Withdraw</Button>}
+                      {s.userId === user.id && s.status === "approved" && !s.exitInterview && <Button size="sm" onClick={() => setExit({ id: s.id, v: { primaryReason: "growth", wouldRejoin: true, rating: 4, feedback: "" } })}>Exit interview</Button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}</Paginated>
           )}
         </Section>
       )}

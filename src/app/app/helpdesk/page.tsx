@@ -11,6 +11,8 @@ import { Avatar, Tabs } from "@/components/ui/misc";
 import { useAction } from "@/hooks/use-action";
 import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
+import { usePagedQuery } from "@/hooks/use-pagination";
+import { DataPagination } from "@/components/shared/data-pagination";
 import { usePeople } from "@/hooks/use-people";
 import type { Ticket } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
@@ -28,21 +30,32 @@ export default function HelpdeskPage() {
   const [v, setV] = React.useState({ category: "hr" as Ticket["category"], subject: "", description: "", priority: "medium" as Ticket["priority"] });
   const [comment, setComment] = React.useState("");
   const { data: result } = useLiveQuery(async () => {
-    const [tickets, isAgent] = await Promise.all([api.helpdesk.tickets(), api.helpdesk.canManage()]);
-    return { tickets, isAgent };
+    const [isAgent, open] = await Promise.all([
+      api.helpdesk.canManage(),
+      api.paged.helpdesk.tickets({ pageSize: 1, filter: { status: "open" } }),
+    ]);
+    return { isAgent, openCount: open.total };
   }, [user?.id]);
-  if (!result || !user) return null;
-  const data = result.tickets;
+  const { data: page, pager } = usePagedQuery(
+    (req) => api.paged.helpdesk.tickets(req),
+    { filter: filter === "open" ? { status: ["open", "in_progress"] } : undefined },
+    [user?.id, filter],
+  );
+  const { data: selectedPage } = useLiveQuery(
+    async () => (selected ? api.paged.helpdesk.tickets({ pageSize: 1, filter: { id: selected } }) : undefined),
+    [selected],
+  );
+  if (!result || !page || !user) return null;
   const isAgent = result.isAgent;
-  const list = data.filter((t) => filter === "all" || t.status === "open" || t.status === "in_progress");
-  const t = data.find((x) => x.id === selected);
+  const list = page.items;
+  const t = selected ? selectedPage?.items[0] : undefined;
   const agents = people.active.filter((p) => p.role === "hr_admin" || p.role === "finance");
 
   return (
     <>
       <PageHeader title="Helpdesk" description={isAgent ? "Queue of HR, IT and payroll tickets." : "Ask HR, IT or payroll for help."} actions={<>{isAgent && <ExportButton dataset="helpdesk" label="Export" size="md" />}<Button onClick={() => { setV({ category: "hr", subject: "", description: "", priority: "medium" }); setRaising(true); }}><Plus /> Raise ticket</Button></>} />
-      <div className="mb-4"><Tabs value={filter} onChange={setFilter} tabs={[{ id: "open", label: "Open", count: data.filter((x) => x.status === "open").length }, { id: "all", label: "All" }]} /></div>
-      <Section title={`${list.length} tickets`}>
+      <div className="mb-4"><Tabs value={filter} onChange={setFilter} tabs={[{ id: "open", label: "Open", count: result.openCount }, { id: "all", label: "All" }]} /></div>
+      <Section title={`${pager.total} tickets`}>
         {list.length === 0 ? <EmptyState title="No tickets" /> : (
           <ul className="divide-y">
             {list.map((x) => (
@@ -59,6 +72,7 @@ export default function HelpdeskPage() {
             ))}
           </ul>
         )}
+        <DataPagination {...pager} label="tickets" />
       </Section>
 
       <Dialog open={!!t} onClose={() => setSelected(undefined)} wide title={t?.subject ?? ""} description={t ? `${people.name(t.raisedBy)} · ${humanize(t.category)}` : undefined}>

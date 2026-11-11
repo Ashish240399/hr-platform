@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Building2, IndianRupee, Users, Zap } from "lucide-react";
 import { BarList, PageHeader, Section, StatCard } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { StatusBadge } from "@/components/ui/badge";
 import { Table, Td } from "@/components/ui/misc";
 import { useLiveQuery } from "@/hooks/use-live-query";
@@ -24,17 +25,19 @@ export default function PlatformOverview() {
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
         <Section title="Companies" className="lg:col-span-2" actions={<Link href="/platform/companies" className="text-sm text-primary">Manage</Link>}>
-          <Table head={["Company", "Plan", "Status", "Employees", "MRR"]}>
-            {data.companies.map((m) => (
-              <tr key={m.company.id} className="hover:bg-muted/50">
-                <Td><Link href={`/platform/companies/${m.company.id}`} className="font-medium hover:underline">{m.company.name}</Link></Td>
-                <Td>{m.plan?.name}</Td>
-                <Td><StatusBadge status={m.company.status} /></Td>
-                <Td>{m.employees} / {m.seatLimit}</Td>
-                <Td>{money(m.mrr)}</Td>
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={data.companies} label="companies">{(pageItems) => (
+            <Table head={["Company", "Plan", "Status", "Employees", "MRR"]}>
+              {pageItems.map((m) => (
+                <tr key={m.company.id} className="hover:bg-muted/50">
+                  <Td><Link href={`/platform/companies/${m.company.id}`} className="font-medium hover:underline">{m.company.name}</Link></Td>
+                  <Td>{m.plan?.name}</Td>
+                  <Td><StatusBadge status={m.company.status} /></Td>
+                  <Td>{m.employees} / {m.seatLimit}</Td>
+                  <Td>{money(m.mrr)}</Td>
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
         <Section title="Module adoption">
           <div className="p-4">

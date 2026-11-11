@@ -3,6 +3,7 @@
 import * as React from "react";
 import { LogIn, LogOut, Pencil, Plus, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section, StatCard, useForm } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { ExportButton } from "@/components/workspace/files";
 import { currentPosition } from "@/lib/geo";
 import { StatusBadge } from "@/components/ui/badge";
@@ -138,7 +139,9 @@ export default function AttendancePage() {
           </Card>
           <Section title="My regularization requests">
             {myRegs.length === 0 ? <EmptyState title="No requests" description="Forgot to clock in or out? Raise a regularization." /> : (
-              <ul className="divide-y">{myRegs.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"><span>{formatDate(r.date)} · {r.clockIn}–{r.clockOut} <span className="text-muted-foreground">— {r.reason}</span></span><StatusBadge status={r.status} /></li>)}</ul>
+              <Paginated items={myRegs} label="requests">{(pageItems) => (
+                <ul className="divide-y">{pageItems.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"><span>{formatDate(r.date)} · {r.clockIn}–{r.clockOut} <span className="text-muted-foreground">— {r.reason}</span></span><StatusBadge status={r.status} /></li>)}</ul>
+              )}</Paginated>
             )}
           </Section>
         </div>
@@ -146,47 +149,51 @@ export default function AttendancePage() {
 
       {tab === "team" && (
         <Section title="Daily register" actions={<div className="flex gap-2"><ExportButton dataset="attendance" params={{ month: date.slice(0, 7) }} label={`Export ${date.slice(0, 7)}`} /><Input type="date" className="w-auto" max={t} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" /></div>}>
-          <Table head={["Employee", "Shift", "In", "Out", "Hours", "Status", ...(isHr ? ["Mark"] : [])]}>
-            {data.team.map((p) => {
-              const rec = data.register.find((r) => r.userId === p.id);
-              return (
-                <tr key={p.id}>
-                  <Td><span className="flex items-center gap-2"><Avatar name={p.name} photoFileId={p.photoFileId} className="size-7" />{p.name}</span></Td>
-                  <Td className="text-muted-foreground">{shiftName(p.shiftId)}</Td>
-                  <Td>{rec?.clockIn ?? "—"}</Td><Td>{rec?.clockOut ?? "—"}</Td>
-                  <Td>{rec ? (rec.workMinutes / 60).toFixed(1) : "—"}{rec?.overtimeMinutes ? <span className="text-xs text-success"> +{(rec.overtimeMinutes / 60).toFixed(1)} OT</span> : null}</Td>
-                  <Td><StatusBadge status={rec?.status ?? "absent"} /></Td>
-                  {isHr && (
-                    <Td>
-                      <Select className="h-8 w-32 text-xs" value={rec?.status ?? ""} aria-label={`Mark ${p.name}`} onChange={(e) => run(() => api.attendance.adminMark(p.id, date, e.target.value as AttendanceStatus), "Attendance updated")}>
-                        <option value="" disabled>—</option>
-                        {["present", "late", "half_day", "wfh", "absent"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
-                      </Select>
-                    </Td>
-                  )}
-                </tr>
-              );
-            })}
-          </Table>
+          <Paginated items={data.team} label="people">{(pageItems) => (
+            <Table head={["Employee", "Shift", "In", "Out", "Hours", "Status", ...(isHr ? ["Mark"] : [])]}>
+              {pageItems.map((p) => {
+                const rec = data.register.find((r) => r.userId === p.id);
+                return (
+                  <tr key={p.id}>
+                    <Td><span className="flex items-center gap-2"><Avatar name={p.name} photoFileId={p.photoFileId} className="size-7" />{p.name}</span></Td>
+                    <Td className="text-muted-foreground">{shiftName(p.shiftId)}</Td>
+                    <Td>{rec?.clockIn ?? "—"}</Td><Td>{rec?.clockOut ?? "—"}</Td>
+                    <Td>{rec ? (rec.workMinutes / 60).toFixed(1) : "—"}{rec?.overtimeMinutes ? <span className="text-xs text-success"> +{(rec.overtimeMinutes / 60).toFixed(1)} OT</span> : null}</Td>
+                    <Td><StatusBadge status={rec?.status ?? "absent"} /></Td>
+                    {isHr && (
+                      <Td>
+                        <Select className="h-8 w-32 text-xs" value={rec?.status ?? ""} aria-label={`Mark ${p.name}`} onChange={(e) => run(() => api.attendance.adminMark(p.id, date, e.target.value as AttendanceStatus), "Attendance updated")}>
+                          <option value="" disabled>—</option>
+                          {["present", "late", "half_day", "wfh", "absent"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+                        </Select>
+                      </Td>
+                    )}
+                  </tr>
+                );
+              })}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
 
       {tab === "requests" && (
         <Section title="Regularization requests">
           {data.regs.filter((r) => r.userId !== user.id).length === 0 ? <EmptyState title="No requests from your team" /> : (
-            <ul className="divide-y">
-              {data.regs.filter((r) => r.userId !== user.id).map((r) => (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                  <div className="text-sm">
-                    <p className="font-medium">{people.name(r.userId)} · {formatDate(r.date)}</p>
-                    <p className="text-muted-foreground">{r.clockIn}–{r.clockOut} · {r.reason}</p>
-                  </div>
-                  {r.awaitingMe ? (
-                    <ApproveButtons onApprove={() => run(() => api.attendance.reviewRegularization(r.id, true), "Approved")} onReject={() => run(() => api.attendance.reviewRegularization(r.id, false), "Rejected")} />
-                  ) : <StatusBadge status={r.status} label={r.status === "pending" && r.approval && r.approval.steps.length > 1 ? `Pending · step ${r.approval.current + 1}/${r.approval.steps.length}` : undefined} />}
-                </li>
-              ))}
-            </ul>
+            <Paginated items={data.regs.filter((r) => r.userId !== user.id)} label="requests">{(pageItems) => (
+              <ul className="divide-y">
+                {pageItems.map((r) => (
+                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div className="text-sm">
+                      <p className="font-medium">{people.name(r.userId)} · {formatDate(r.date)}</p>
+                      <p className="text-muted-foreground">{r.clockIn}–{r.clockOut} · {r.reason}</p>
+                    </div>
+                    {r.awaitingMe ? (
+                      <ApproveButtons onApprove={() => run(() => api.attendance.reviewRegularization(r.id, true), "Approved")} onReject={() => run(() => api.attendance.reviewRegularization(r.id, false), "Rejected")} />
+                    ) : <StatusBadge status={r.status} label={r.status === "pending" && r.approval && r.approval.steps.length > 1 ? `Pending · step ${r.approval.current + 1}/${r.approval.steps.length}` : undefined} />}
+                  </li>
+                ))}
+              </ul>
+            )}</Paginated>
           )}
         </Section>
       )}
@@ -195,21 +202,23 @@ export default function AttendancePage() {
         <Section title="Shifts" actions={<Button size="sm" onClick={() => setShiftEdit({ v: { name: "", start: "09:00", end: "18:00", graceMinutes: 15, color: "#0ea5e9" } })}><Plus /> New shift</Button>}>
           <p className="px-4 pt-3 text-xs text-muted-foreground">Employees without a shift use the company default ({company.settings.shiftStart}–{company.settings.shiftEnd}). Night shifts may end the next morning.</p>
           {data.shifts.length === 0 ? <EmptyState title="No custom shifts" /> : (
-            <Table head={["Shift", "Timing", "Grace", "People", ""]}>
-              {data.shifts.map((sh) => (
-                <tr key={sh.id}>
-                  <Td><span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: sh.color }} />{sh.name}</span></Td>
-                  <Td>{sh.start}–{sh.end}{sh.end < sh.start && <span className="text-xs text-muted-foreground"> (overnight)</span>}</Td>
-                  <Td>{sh.graceMinutes} min</Td>
-                  <Td>{people.active.filter((u) => u.shiftId === sh.id).length}</Td>
-                  <Td><div className="flex justify-end gap-1">
-                    <Button size="sm" variant="outline" onClick={() => setAssign({ shiftId: sh.id, userIds: people.active.filter((u) => u.shiftId === sh.id).map((u) => u.id) })}>Assign</Button>
-                    <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setShiftEdit({ id: sh.id, v: { name: sh.name, start: sh.start, end: sh.end, graceMinutes: sh.graceMinutes, color: sh.color } })}><Pencil /></Button>
-                    <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${sh.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.attendance.removeShift(sh.id), "Shift deleted")}><Trash2 /></ConfirmButton>
-                  </div></Td>
-                </tr>
-              ))}
-            </Table>
+            <Paginated items={data.shifts} label="shifts">{(pageItems) => (
+              <Table head={["Shift", "Timing", "Grace", "People", ""]}>
+                {pageItems.map((sh) => (
+                  <tr key={sh.id}>
+                    <Td><span className="inline-flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: sh.color }} />{sh.name}</span></Td>
+                    <Td>{sh.start}–{sh.end}{sh.end < sh.start && <span className="text-xs text-muted-foreground"> (overnight)</span>}</Td>
+                    <Td>{sh.graceMinutes} min</Td>
+                    <Td>{people.active.filter((u) => u.shiftId === sh.id).length}</Td>
+                    <Td><div className="flex justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => setAssign({ shiftId: sh.id, userIds: people.active.filter((u) => u.shiftId === sh.id).map((u) => u.id) })}>Assign</Button>
+                      <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setShiftEdit({ id: sh.id, v: { name: sh.name, start: sh.start, end: sh.end, graceMinutes: sh.graceMinutes, color: sh.color } })}><Pencil /></Button>
+                      <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${sh.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.attendance.removeShift(sh.id), "Shift deleted")}><Trash2 /></ConfirmButton>
+                    </div></Td>
+                  </tr>
+                ))}
+              </Table>
+            )}</Paginated>
           )}
         </Section>
       )}

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section, useForm } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -120,21 +121,23 @@ export default function LeavePage() {
           </div>
           <Section title="My requests">
             {mine.length === 0 ? <EmptyState title="No leave requests yet" /> : (
-              <Table head={["Type", "Dates", "Days", "Reason", "Status", ""]}>
-                {mine.map((r) => {
-                  const ty = typeName(r.leaveTypeId);
-                  return (
-                    <tr key={r.id}>
-                      <Td><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: ty?.color }} />{ty?.name}</span></Td>
-                      <Td className="whitespace-nowrap">{formatDate(r.from, "d MMM")}{r.to !== r.from && ` – ${formatDate(r.to, "d MMM")}`}{r.halfDay && " (½)"}</Td>
-                      <Td>{r.days}</Td>
-                      <Td className="max-w-48 truncate text-muted-foreground">{r.reason}</Td>
-                      <Td><StatusBadge status={r.status} label={stepLabel(r.status, r.approval)} /></Td>
-                      <Td>{(r.status === "pending" || (r.status === "approved" && r.from > t)) && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Leave cancelled")}>Cancel</Button>}</Td>
-                    </tr>
-                  );
-                })}
-              </Table>
+              <Paginated items={mine} label="requests">{(pageItems) => (
+                <Table head={["Type", "Dates", "Days", "Reason", "Status", ""]}>
+                  {pageItems.map((r) => {
+                    const ty = typeName(r.leaveTypeId);
+                    return (
+                      <tr key={r.id}>
+                        <Td><span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full" style={{ background: ty?.color }} />{ty?.name}</span></Td>
+                        <Td className="whitespace-nowrap">{formatDate(r.from, "d MMM")}{r.to !== r.from && ` – ${formatDate(r.to, "d MMM")}`}{r.halfDay && " (½)"}</Td>
+                        <Td>{r.days}</Td>
+                        <Td className="max-w-48 truncate text-muted-foreground">{r.reason}</Td>
+                        <Td><StatusBadge status={r.status} label={stepLabel(r.status, r.approval)} /></Td>
+                        <Td>{(r.status === "pending" || (r.status === "approved" && r.from > t)) && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Leave cancelled")}>Cancel</Button>}</Td>
+                      </tr>
+                    );
+                  })}
+                </Table>
+              )}</Paginated>
             )}
           </Section>
         </div>
@@ -144,37 +147,41 @@ export default function LeavePage() {
         <div className="space-y-5">
           <Section title="Team requests" actions={<ExportButton dataset="leave" params={{ year: t.slice(0, 4) }} label={`Export ${t.slice(0, 4)}`} />}>
             {team.length === 0 ? <EmptyState title="No requests from your team" /> : (
-              <ul className="divide-y">
-                {team.map((r) => {
-                  const ty = typeName(r.leaveTypeId);
-                  return (
-                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <div className="text-sm">
-                        <p className="font-medium">{people.name(r.userId)} <span className="font-normal text-muted-foreground">· {ty?.name} · {r.days} day(s)</span></p>
-                        <p className="text-muted-foreground">{formatDate(r.from)}{r.to !== r.from && ` – ${formatDate(r.to)}`} · {r.reason}</p>
-                      </div>
-                      {r.awaitingMe ? (
-                        <div className="flex items-center gap-2">
-                          {stepLabel(r.status, r.approval) && <Badge tone="amber">{stepLabel(r.status, r.approval)}</Badge>}
-                          <ApproveButtons onApprove={() => run(() => api.leave.review(r.id, true), "Approved")} onReject={() => run(() => api.leave.review(r.id, false), "Leave rejected")} />
+              <Paginated items={team} label="requests">{(pageItems) => (
+                <ul className="divide-y">
+                  {pageItems.map((r) => {
+                    const ty = typeName(r.leaveTypeId);
+                    return (
+                      <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="text-sm">
+                          <p className="font-medium">{people.name(r.userId)} <span className="font-normal text-muted-foreground">· {ty?.name} · {r.days} day(s)</span></p>
+                          <p className="text-muted-foreground">{formatDate(r.from)}{r.to !== r.from && ` – ${formatDate(r.to)}`} · {r.reason}</p>
                         </div>
-                      ) : <div className="flex items-center gap-2"><StatusBadge status={r.status} label={stepLabel(r.status, r.approval)} />{isHr && r.status === "approved" && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Cancelled")}>Cancel</Button>}</div>}
-                    </li>
-                  );
-                })}
-              </ul>
+                        {r.awaitingMe ? (
+                          <div className="flex items-center gap-2">
+                            {stepLabel(r.status, r.approval) && <Badge tone="amber">{stepLabel(r.status, r.approval)}</Badge>}
+                            <ApproveButtons onApprove={() => run(() => api.leave.review(r.id, true), "Approved")} onReject={() => run(() => api.leave.review(r.id, false), "Leave rejected")} />
+                          </div>
+                        ) : <div className="flex items-center gap-2"><StatusBadge status={r.status} label={stepLabel(r.status, r.approval)} />{isHr && r.status === "approved" && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Cancelled")}>Cancel</Button>}</div>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}</Paginated>
             )}
           </Section>
           {data.compOffs.some((c) => c.userId !== user.id) && (
             <Section title="Comp-off claims">
-              <ul className="divide-y">
-                {data.compOffs.filter((c) => c.userId !== user.id).map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                    <div><p className="font-medium">{people.name(c.userId)} <span className="font-normal text-muted-foreground">· worked {formatDate(c.workedOn, "EEE d MMM")} · {c.days} day</span></p><p className="text-muted-foreground">{c.reason}</p></div>
-                    {c.awaitingMe ? <ApproveButtons onApprove={() => run(() => api.leave.reviewCompOff(c.id, true), "Comp-off approved")} onReject={() => run(() => api.leave.reviewCompOff(c.id, false), "Comp-off rejected")} /> : <StatusBadge status={c.status} label={stepLabel(c.status, c.approval)} />}
-                  </li>
-                ))}
-              </ul>
+              <Paginated items={data.compOffs.filter((c) => c.userId !== user.id)} label="claims">{(pageItems) => (
+                <ul className="divide-y">
+                  {pageItems.map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                      <div><p className="font-medium">{people.name(c.userId)} <span className="font-normal text-muted-foreground">· worked {formatDate(c.workedOn, "EEE d MMM")} · {c.days} day</span></p><p className="text-muted-foreground">{c.reason}</p></div>
+                      {c.awaitingMe ? <ApproveButtons onApprove={() => run(() => api.leave.reviewCompOff(c.id, true), "Comp-off approved")} onReject={() => run(() => api.leave.reviewCompOff(c.id, false), "Comp-off rejected")} /> : <StatusBadge status={c.status} label={stepLabel(c.status, c.approval)} />}
+                    </li>
+                  ))}
+                </ul>
+              )}</Paginated>
             </Section>
           )}
         </div>
@@ -184,9 +191,11 @@ export default function LeavePage() {
         <Section title="My comp-off claims" actions={<Button size="sm" onClick={() => { comp.reset({ workedOn: shiftDays(t, -1), halfDay: false, reason: "" }); setClaiming(true); }}><Plus /> Claim</Button>}>
           <p className="px-4 pt-3 text-xs text-muted-foreground">Worked on a weekly off or holiday? Claim it within 30 days. Approved credit appears as Comp Off leave and must be used within 90 days.</p>
           {myComp.length === 0 ? <EmptyState title="No comp-off claims" /> : (
-            <Table head={["Worked on", "Credit", "Reason", "Use by", "Status"]}>
-              {myComp.map((c) => <tr key={c.id}><Td>{formatDate(c.workedOn, "EEE d MMM yyyy")}</Td><Td>{c.days} day</Td><Td className="max-w-56 truncate text-muted-foreground">{c.reason}</Td><Td>{c.status === "approved" ? formatDate(c.expiresOn) : "—"}</Td><Td><StatusBadge status={c.status} label={stepLabel(c.status, c.approval)} /></Td></tr>)}
-            </Table>
+            <Paginated items={myComp} label="claims">{(pageItems) => (
+              <Table head={["Worked on", "Credit", "Reason", "Use by", "Status"]}>
+                {pageItems.map((c) => <tr key={c.id}><Td>{formatDate(c.workedOn, "EEE d MMM yyyy")}</Td><Td>{c.days} day</Td><Td className="max-w-56 truncate text-muted-foreground">{c.reason}</Td><Td>{c.status === "approved" ? formatDate(c.expiresOn) : "—"}</Td><Td><StatusBadge status={c.status} label={stepLabel(c.status, c.approval)} /></Td></tr>)}
+              </Table>
+            )}</Paginated>
           )}
         </Section>
       )}
@@ -195,40 +204,44 @@ export default function LeavePage() {
 
       {tab === "holidays" && (
         <Section title={`Holidays ${t.slice(0, 4)}`} actions={isHr && <Button size="sm" onClick={() => setHoliday({ name: "", date: t, optional: false, locationId: "" })}><Plus /> Add holiday</Button>}>
-          <ul className="divide-y">
-            {data.holidays.length === 0 && <li className="p-4 text-sm text-muted-foreground">No holidays configured</li>}
-            {data.holidays.map((h) => (
-              <li key={h.id} className={`flex items-center gap-3 px-4 py-2.5 text-sm ${h.date < t ? "opacity-50" : ""}`}>
-                <span className="w-24 shrink-0 font-medium">{formatDate(h.date, "EEE, d MMM")}</span>
-                <span className="flex-1">{h.name}</span>
-                {h.locationId && <Badge tone="blue">{locName(h.locationId) ?? "Location"}</Badge>}
-                {h.optional && <Badge>Optional</Badge>}
-                {isHr && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${h.name}?`} confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeHoliday(h.id), "Removed")}><Trash2 /></ConfirmButton>}
-              </li>
-            ))}
-          </ul>
+          <Paginated items={data.holidays} label="holidays">{(pageItems) => (
+            <ul className="divide-y">
+              {data.holidays.length === 0 && <li className="p-4 text-sm text-muted-foreground">No holidays configured</li>}
+              {pageItems.map((h) => (
+                <li key={h.id} className={`flex items-center gap-3 px-4 py-2.5 text-sm ${h.date < t ? "opacity-50" : ""}`}>
+                  <span className="w-24 shrink-0 font-medium">{formatDate(h.date, "EEE, d MMM")}</span>
+                  <span className="flex-1">{h.name}</span>
+                  {h.locationId && <Badge tone="blue">{locName(h.locationId) ?? "Location"}</Badge>}
+                  {h.optional && <Badge>Optional</Badge>}
+                  {isHr && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${h.name}?`} confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeHoliday(h.id), "Removed")}><Trash2 /></ConfirmButton>}
+                </li>
+              ))}
+            </ul>
+          )}</Paginated>
         </Section>
       )}
 
       {tab === "policies" && (
         <Section title="Leave types" actions={<div className="flex gap-2"><ExportButton dataset="leave_balances" params={{ year: t.slice(0, 4) }} label="Export balances" /><Button size="sm" onClick={() => setTypeEdit({ v: { ...NEW_TYPE } })}><Plus /> Add type</Button></div>}>
-          <Table head={["Type", "Code", "Quota", "Accrual", "Paid", "Carry forward", "Rules", ""]}>
-            {data.types.map((ty) => (
-              <tr key={ty.id}>
-                <Td><span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: ty.color }} />{ty.name}{ty.isCompOff && <Badge>System</Badge>}</span></Td>
-                <Td>{ty.code}</Td>
-                <Td>{ty.isCompOff ? "Earned" : `${ty.annualQuota}/yr`}</Td>
-                <Td className="capitalize">{ty.isCompOff ? "On approval" : ty.accrual ?? "upfront"}{ty.prorate && !ty.isCompOff && <span className="text-xs text-muted-foreground"> · pro-rata</span>}</Td>
-                <Td>{ty.paid ? "Yes" : "No (loss of pay)"}</Td>
-                <Td>{ty.carryForward ? `Yes${ty.carryForwardLimit ? ` (max ${ty.carryForwardLimit})` : ""}` : "No"}</Td>
-                <Td className="text-xs text-muted-foreground">{[ty.maxDaysPerRequest && `≤${ty.maxDaysPerRequest} days/request`, ty.minNoticeDays && `${ty.minNoticeDays} days notice`, ty.encashable && "Encashable"].filter(Boolean).join(" · ") || "—"}</Td>
-                <Td><div className="flex justify-end gap-1">
-                  <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setTypeEdit({ id: ty.id, system: ty.isCompOff, v: { name: ty.name, code: ty.code, annualQuota: ty.annualQuota, paid: ty.paid, carryForward: ty.carryForward, color: ty.color, accrual: ty.accrual ?? "upfront", prorate: !!ty.prorate, carryForwardLimit: ty.carryForwardLimit, maxDaysPerRequest: ty.maxDaysPerRequest, minNoticeDays: ty.minNoticeDays, encashable: !!ty.encashable } })}><Pencil /></Button>
-                  {!ty.isCompOff && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${ty.name}?`} description="Types with history are archived." confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeType(ty.id), "Removed")}><Trash2 /></ConfirmButton>}
-                </div></Td>
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={data.types} label="leave types">{(pageItems) => (
+            <Table head={["Type", "Code", "Quota", "Accrual", "Paid", "Carry forward", "Rules", ""]}>
+              {pageItems.map((ty) => (
+                <tr key={ty.id}>
+                  <Td><span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: ty.color }} />{ty.name}{ty.isCompOff && <Badge>System</Badge>}</span></Td>
+                  <Td>{ty.code}</Td>
+                  <Td>{ty.isCompOff ? "Earned" : `${ty.annualQuota}/yr`}</Td>
+                  <Td className="capitalize">{ty.isCompOff ? "On approval" : ty.accrual ?? "upfront"}{ty.prorate && !ty.isCompOff && <span className="text-xs text-muted-foreground"> · pro-rata</span>}</Td>
+                  <Td>{ty.paid ? "Yes" : "No (loss of pay)"}</Td>
+                  <Td>{ty.carryForward ? `Yes${ty.carryForwardLimit ? ` (max ${ty.carryForwardLimit})` : ""}` : "No"}</Td>
+                  <Td className="text-xs text-muted-foreground">{[ty.maxDaysPerRequest && `≤${ty.maxDaysPerRequest} days/request`, ty.minNoticeDays && `${ty.minNoticeDays} days notice`, ty.encashable && "Encashable"].filter(Boolean).join(" · ") || "—"}</Td>
+                  <Td><div className="flex justify-end gap-1">
+                    <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setTypeEdit({ id: ty.id, system: ty.isCompOff, v: { name: ty.name, code: ty.code, annualQuota: ty.annualQuota, paid: ty.paid, carryForward: ty.carryForward, color: ty.color, accrual: ty.accrual ?? "upfront", prorate: !!ty.prorate, carryForwardLimit: ty.carryForwardLimit, maxDaysPerRequest: ty.maxDaysPerRequest, minNoticeDays: ty.minNoticeDays, encashable: !!ty.encashable } })}><Pencil /></Button>
+                    {!ty.isCompOff && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${ty.name}?`} description="Types with history are archived." confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeType(ty.id), "Removed")}><Trash2 /></ConfirmButton>}
+                  </div></Td>
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
 

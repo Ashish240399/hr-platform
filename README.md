@@ -162,6 +162,37 @@ curl -b jar localhost:4000/api/v1/session
 curl -b jar localhost:4000/api/v1/employees/directory
 ```
 
+### Pagination
+
+Every query that returns a list can be paged by adding these params; without
+them it returns the full array as before.
+
+| Param | Meaning |
+|---|---|
+| `page` | 1-based page number (a page past the end returns the last page) |
+| `pageSize` | 1–100, default 10 |
+| `q` | case-insensitive text search |
+| `searchIn` | comma-separated fields `q` looks at (default: every text field except ids) |
+| `filter` | JSON: `{"status":"open"}`, `{"status":["open","in_progress"]}`, `{"userId":{"not":"u1"}}` |
+| `sort` | `field:asc` or `field:desc` |
+
+The response is `{"data": {"items", "total", "page", "pageSize", "totalPages"}}`.
+Paging runs after the service applied its access rules, on the serialized
+result, so it never sees fields that are stripped from responses.
+
+```bash
+curl -b jar 'localhost:4000/api/v1/employees/directory?page=2&pageSize=20&q=menon&searchIn=name,email'
+```
+
+In the browser, `api.paged.<resource>.<query>(pageRequest, ...args)` returns a
+`Page`; `usePagedQuery` (`src/hooks/use-pagination.ts`) wraps it with page
+state, and `<DataPagination>` / `<Paginated>`
+(`src/components/shared/data-pagination.tsx`) render the shadcn pagination
+bar ([`src/components/ui/pagination.tsx`](src/components/ui/pagination.tsx)).
+The main lists (employees, audit log, helpdesk, announcements, recognition,
+platform companies) are paged on the server; lists a page assembles from
+several queries are paged in the browser with `<Paginated>`.
+
 To expose a new service method, add its name to `queries` or `commands` in
 [`src/api/contract.ts`](src/api/contract.ts). The server route and the typed
 `api.*` client function follow automatically, and TypeScript rejects names

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, BadgeCheck, KeyRound, Pencil } from "lucide-react";
 import { ConfirmButton, ErrorState, PageHeader, Section, TempPasswordDialog } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form";
@@ -121,15 +122,17 @@ export default function EmployeeProfile() {
           {p.annualCtc !== undefined && <Section title="Compensation, bank & statutory (restricted)">{dl(sensitive)}</Section>}
           {data.timeline.length > 0 && (
             <Section title="Employment history">
-              <ol className="relative space-y-4 p-4 pl-8 before:absolute before:top-5 before:bottom-5 before:left-[18px] before:w-px before:bg-border">
-                {data.timeline.map((e) => (
-                  <li key={e.id} className="relative text-sm">
-                    <span className="absolute top-1.5 -left-[18px] size-2.5 rounded-full bg-primary" />
-                    <p className="font-medium">{humanize(e.type)} <span className="font-normal text-muted-foreground">· {formatDate(e.effectiveDate)}</span></p>
-                    <p className="text-muted-foreground">{e.details}</p>
-                  </li>
-                ))}
-              </ol>
+              <Paginated items={data.timeline} label="events">{(pageItems) => (
+                <ol className="relative space-y-4 p-4 pl-8 before:absolute before:top-5 before:bottom-5 before:left-[18px] before:w-px before:bg-border">
+                  {pageItems.map((e) => (
+                    <li key={e.id} className="relative text-sm">
+                      <span className="absolute top-1.5 -left-[18px] size-2.5 rounded-full bg-primary" />
+                      <p className="font-medium">{humanize(e.type)} <span className="font-normal text-muted-foreground">· {formatDate(e.effectiveDate)}</span></p>
+                      <p className="text-muted-foreground">{e.details}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}</Paginated>
             </Section>
           )}
         </div>
@@ -166,12 +169,16 @@ export default function EmployeeProfile() {
           )}
           {reports.length > 0 && (
             <Section title={`Direct reports (${reports.length})`}>
-              <ul className="divide-y">{reports.map((r) => <li key={r.id}><Link href={`/app/employees/${r.id}`} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted"><Avatar name={r.name} photoFileId={r.photoFileId} className="size-7" />{r.name}</Link></li>)}</ul>
+              <Paginated items={reports} label="people">{(pageItems) => (
+                <ul className="divide-y">{pageItems.map((r) => <li key={r.id}><Link href={`/app/employees/${r.id}`} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted"><Avatar name={r.name} photoFileId={r.photoFileId} className="size-7" />{r.name}</Link></li>)}</ul>
+              )}</Paginated>
             </Section>
           )}
           {data.assets.length > 0 && (
             <Section title="Assets">
-              <ul className="divide-y">{data.assets.map((a) => <li key={a.id} className="px-4 py-2 text-sm">{a.name} <span className="text-xs text-muted-foreground">{a.serialNo}</span></li>)}</ul>
+              <Paginated items={data.assets} label="assets">{(pageItems) => (
+                <ul className="divide-y">{pageItems.map((a) => <li key={a.id} className="px-4 py-2 text-sm">{a.name} <span className="text-xs text-muted-foreground">{a.serialNo}</span></li>)}</ul>
+              )}</Paginated>
             </Section>
           )}
         </div>

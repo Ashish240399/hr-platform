@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Lock, Play, Plus, Printer, RefreshCw, Trash2, Unlock, Wallet } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section, StatCard } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -85,15 +86,17 @@ function MyPay() {
       </Section>
       <Section title="Payslips" className="lg:col-span-2" actions={<ExportButton dataset="form16" params={{ financialYear: currentFy() }} label={`Tax statement ${currentFy()}`} />}>
         {data.slips.length === 0 ? <EmptyState title="No payslips yet" description="Payslips appear once payroll for a month is locked." /> : (
-          <Table head={["Month", "Payable days", "Gross", "Deductions", "Net", ""]}>
-            {data.slips.map((p) => (
-              <tr key={p.id}>
-                <Td className="font-medium">{formatMonth(p.month)}</Td><Td>{p.payableDays}{p.lopDays > 0 && <span className="text-xs text-danger"> ({p.lopDays} LOP)</span>}</Td>
-                <Td>{money(p.gross)}</Td><Td>{money(p.totalDeductions)}</Td><Td className="font-semibold">{money(p.net)}</Td>
-                <Td><Button size="sm" variant="outline" onClick={() => setSlip(p)}>View</Button></Td>
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={data.slips} label="payslips">{(pageItems) => (
+            <Table head={["Month", "Payable days", "Gross", "Deductions", "Net", ""]}>
+              {pageItems.map((p) => (
+                <tr key={p.id}>
+                  <Td className="font-medium">{formatMonth(p.month)}</Td><Td>{p.payableDays}{p.lopDays > 0 && <span className="text-xs text-danger"> ({p.lopDays} LOP)</span>}</Td>
+                  <Td>{money(p.gross)}</Td><Td>{money(p.totalDeductions)}</Td><Td className="font-semibold">{money(p.net)}</Td>
+                  <Td><Button size="sm" variant="outline" onClick={() => setSlip(p)}>View</Button></Td>
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         )}
       </Section>
       <PayslipDialog slip={slip} onClose={() => setSlip(undefined)} />
@@ -152,15 +155,17 @@ function Runs() {
       {data.runs.length === 0 ? <EmptyState title="No payroll runs yet" /> : (
         <div className="grid gap-5 lg:grid-cols-4">
           <Section title="Runs">
-            <ul className="divide-y">
-              {data.runs.map((x) => (
-                <li key={x.id}>
-                  <button onClick={() => setSelected(x.id)} className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-muted ${x.id === r?.id ? "bg-accent/60" : ""}`}>
-                    <span className="font-medium">{formatMonth(x.month)}</span><StatusBadge status={x.status} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <Paginated items={data.runs} label="runs">{(pageItems) => (
+              <ul className="divide-y">
+                {pageItems.map((x) => (
+                  <li key={x.id}>
+                    <button onClick={() => setSelected(x.id)} className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm hover:bg-muted ${x.id === r?.id ? "bg-accent/60" : ""}`}>
+                      <span className="font-medium">{formatMonth(x.month)}</span><StatusBadge status={x.status} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}</Paginated>
           </Section>
           {r && (
             <div className="space-y-5 lg:col-span-3">
@@ -183,15 +188,17 @@ function Runs() {
                 <ExportButton dataset="statutory" params={{ runId: r.id }} label="PF / ESI / PT" />
               </div>
               <Section title={`Payslips — ${formatMonth(r.month)}`}>
-                <Table head={["Employee", "Days", "LOP", "Gross", "Deductions", "Net", ""]}>
-                  {data.slips.map((p) => (
-                    <tr key={p.id}>
-                      <Td className="font-medium">{people.name(p.userId)}</Td><Td>{p.payableDays}</Td><Td className={p.lopDays ? "text-danger" : ""}>{p.lopDays}</Td>
-                      <Td>{money(p.gross)}</Td><Td>{money(p.totalDeductions)}</Td><Td className="font-semibold">{money(p.net)}</Td>
-                      <Td><Button size="sm" variant="ghost" onClick={() => setSlip(p)}>View</Button></Td>
-                    </tr>
-                  ))}
-                </Table>
+                <Paginated items={data.slips} label="payslips">{(pageItems) => (
+                  <Table head={["Employee", "Days", "LOP", "Gross", "Deductions", "Net", ""]}>
+                    {pageItems.map((p) => (
+                      <tr key={p.id}>
+                        <Td className="font-medium">{people.name(p.userId)}</Td><Td>{p.payableDays}</Td><Td className={p.lopDays ? "text-danger" : ""}>{p.lopDays}</Td>
+                        <Td>{money(p.gross)}</Td><Td>{money(p.totalDeductions)}</Td><Td className="font-semibold">{money(p.net)}</Td>
+                        <Td><Button size="sm" variant="ghost" onClick={() => setSlip(p)}>View</Button></Td>
+                      </tr>
+                    ))}
+                  </Table>
+                )}</Paginated>
               </Section>
             </div>
           )}
@@ -237,16 +244,18 @@ function Tax({ canManage }: { canManage: boolean }) {
       {canManage && (
         <Section title="Declarations to verify" actions={<ExportButton dataset="form16" params={{ financialYear: fy }} label={`Form 16 summary ${fy}`} />}>
           {others.length === 0 ? <EmptyState title="No declarations yet" /> : (
-            <Table head={["Employee", "Year", "Regime", "80C", "80D", "Rent", "Home loan", "Status", ""]}>
-              {others.map((d) => (
-                <tr key={d.id}>
-                  <Td className="font-medium">{people.name(d.userId)}</Td><Td>{d.financialYear}</Td><Td className="capitalize">{d.regime}</Td>
-                  <Td>{money(d.section80C)}</Td><Td>{money(d.section80D)}</Td><Td>{money(d.rentPaid)}</Td><Td>{money(d.homeLoanInterest)}</Td>
-                  <Td><StatusBadge status={d.status} /></Td>
-                  <Td>{d.status === "submitted" && <ApproveButtons approveLabel="Verify" onApprove={() => run(() => api.payroll.reviewDeclaration(d.id, true), "Verified")} onReject={() => run(() => api.payroll.reviewDeclaration(d.id, false, "Please resubmit with proofs"), "Sent back")} />}</Td>
-                </tr>
-              ))}
-            </Table>
+            <Paginated items={others} label="declarations">{(pageItems) => (
+              <Table head={["Employee", "Year", "Regime", "80C", "80D", "Rent", "Home loan", "Status", ""]}>
+                {pageItems.map((d) => (
+                  <tr key={d.id}>
+                    <Td className="font-medium">{people.name(d.userId)}</Td><Td>{d.financialYear}</Td><Td className="capitalize">{d.regime}</Td>
+                    <Td>{money(d.section80C)}</Td><Td>{money(d.section80D)}</Td><Td>{money(d.rentPaid)}</Td><Td>{money(d.homeLoanInterest)}</Td>
+                    <Td><StatusBadge status={d.status} /></Td>
+                    <Td>{d.status === "submitted" && <ApproveButtons approveLabel="Verify" onApprove={() => run(() => api.payroll.reviewDeclaration(d.id, true), "Verified")} onReject={() => run(() => api.payroll.reviewDeclaration(d.id, false, "Please resubmit with proofs"), "Sent back")} />}</Td>
+                  </tr>
+                ))}
+              </Table>
+            )}</Paginated>
           )}
         </Section>
       )}
@@ -297,16 +306,18 @@ function Loans({ canManage }: { canManage: boolean }) {
   const mine = data.filter((l) => l.userId === user?.id);
   const others = data.filter((l) => l.userId !== user?.id);
   const table = (items: typeof data, withName: boolean) => (
-    <Table head={[...(withName ? ["Employee"] : []), "Type", "Amount", "EMI", "From", "Recovered", "Status", ""]}>
-      {items.map((l) => (
-        <tr key={l.id}>
-          {withName && <Td className="font-medium">{people.name(l.userId)}</Td>}
-          <Td className="capitalize">{l.kind}</Td><Td>{money(l.amount)}</Td><Td>{money(l.emi)}/mo</Td><Td>{formatMonth(l.startMonth)}</Td>
-          <Td>{money(l.recovered)}</Td><Td><StatusBadge status={l.status} /></Td>
-          <Td>{withName && l.status === "requested" && canManage && <ApproveButtons onApprove={() => run(() => api.payroll.reviewLoan(l.id, true), "Approved")} onReject={() => run(() => api.payroll.reviewLoan(l.id, false), "Rejected")} />}</Td>
-        </tr>
-      ))}
-    </Table>
+    <Paginated items={items} label="loans">{(pageItems) => (
+      <Table head={[...(withName ? ["Employee"] : []), "Type", "Amount", "EMI", "From", "Recovered", "Status", ""]}>
+        {pageItems.map((l) => (
+          <tr key={l.id}>
+            {withName && <Td className="font-medium">{people.name(l.userId)}</Td>}
+            <Td className="capitalize">{l.kind}</Td><Td>{money(l.amount)}</Td><Td>{money(l.emi)}/mo</Td><Td>{formatMonth(l.startMonth)}</Td>
+            <Td>{money(l.recovered)}</Td><Td><StatusBadge status={l.status} /></Td>
+            <Td>{withName && l.status === "requested" && canManage && <ApproveButtons onApprove={() => run(() => api.payroll.reviewLoan(l.id, true), "Approved")} onReject={() => run(() => api.payroll.reviewLoan(l.id, false), "Rejected")} />}</Td>
+          </tr>
+        ))}
+      </Table>
+    )}</Paginated>
   );
   return (
     <div className="space-y-5">
@@ -335,28 +346,30 @@ function Settlements() {
     <Section title="Full & final settlements">
       <p className="px-4 pt-3 text-xs text-muted-foreground">Includes final-month salary, encashment of unused encashable leave, gratuity after 5 years, notice-period shortfall and outstanding loans. Accept the resignation in Onboarding & Exit first.</p>
       {data.length === 0 ? <EmptyState title="No exits to settle" /> : (
-        <ul className="divide-y">
-          {data.map((c) => (
-            <li key={c.separationId} className="space-y-2 px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">{c.name} <span className="font-normal text-muted-foreground">· last day {formatDate(c.lastWorkingDay)}</span></p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {c.settlement && <StatusBadge status={c.settlement.status} />}
-                  {(!c.settlement || c.settlement.status === "draft") && <Button size="sm" variant="outline" onClick={() => run(() => api.payroll.draftSettlement(c.separationId), c.settlement ? "Recalculated" : "Settlement drafted")}><RefreshCw /> {c.settlement ? "Recalculate" : "Calculate"}</Button>}
-                  {c.settlement?.status === "draft" && <ConfirmButton size="sm" title="Approve settlement?" description="The employee is notified of the amount." confirmLabel="Approve" onConfirm={() => run(() => api.payroll.approveSettlement(c.settlement!.id), "Approved")}>Approve</ConfirmButton>}
-                  {c.settlement?.status === "approved" && <Button size="sm" variant="success" onClick={() => run(() => api.payroll.markSettlementPaid(c.settlement!.id), "Marked paid")}>Mark paid</Button>}
+        <Paginated items={data} label="settlements">{(pageItems) => (
+          <ul className="divide-y">
+            {pageItems.map((c) => (
+              <li key={c.separationId} className="space-y-2 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">{c.name} <span className="font-normal text-muted-foreground">· last day {formatDate(c.lastWorkingDay)}</span></p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {c.settlement && <StatusBadge status={c.settlement.status} />}
+                    {(!c.settlement || c.settlement.status === "draft") && <Button size="sm" variant="outline" onClick={() => run(() => api.payroll.draftSettlement(c.separationId), c.settlement ? "Recalculated" : "Settlement drafted")}><RefreshCw /> {c.settlement ? "Recalculate" : "Calculate"}</Button>}
+                    {c.settlement?.status === "draft" && <ConfirmButton size="sm" title="Approve settlement?" description="The employee is notified of the amount." confirmLabel="Approve" onConfirm={() => run(() => api.payroll.approveSettlement(c.settlement!.id), "Approved")}>Approve</ConfirmButton>}
+                    {c.settlement?.status === "approved" && <Button size="sm" variant="success" onClick={() => run(() => api.payroll.markSettlementPaid(c.settlement!.id), "Marked paid")}>Mark paid</Button>}
+                  </div>
                 </div>
-              </div>
-              {c.settlement && (
-                <div className="rounded-lg border bg-muted/30 p-3 text-sm">
-                  {c.settlement.lines.length === 0 && <p className="text-muted-foreground">Nothing payable or recoverable.</p>}
-                  {c.settlement.lines.map((l) => <div key={l.label} className="flex justify-between py-0.5"><span>{l.label}</span><span className={l.amount < 0 ? "text-danger" : ""}>{l.amount < 0 ? "−" : ""}{money(Math.abs(l.amount))}</span></div>)}
-                  <div className="mt-1 flex justify-between border-t pt-1 font-semibold"><span>Net {c.settlement.net < 0 ? "recoverable" : "payable"}</span><span>{money(Math.abs(c.settlement.net))}</span></div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                {c.settlement && (
+                  <div className="rounded-lg border bg-muted/30 p-3 text-sm">
+                    {c.settlement.lines.length === 0 && <p className="text-muted-foreground">Nothing payable or recoverable.</p>}
+                    {c.settlement.lines.map((l) => <div key={l.label} className="flex justify-between py-0.5"><span>{l.label}</span><span className={l.amount < 0 ? "text-danger" : ""}>{l.amount < 0 ? "−" : ""}{money(Math.abs(l.amount))}</span></div>)}
+                    <div className="mt-1 flex justify-between border-t pt-1 font-semibold"><span>Net {c.settlement.net < 0 ? "recoverable" : "payable"}</span><span>{money(Math.abs(c.settlement.net))}</span></div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}</Paginated>
       )}
     </Section>
   );

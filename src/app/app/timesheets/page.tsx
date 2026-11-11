@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Plus, Send, Trash2 } from "lucide-react";
 import { EmptyState, PageHeader, Section, StatCard, useForm } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -60,14 +61,16 @@ export default function TimesheetsPage() {
           </div>
           <Section title="Entries">
             {mine.length === 0 ? <EmptyState title="No time logged" /> : (
-              <Table head={["Date", "Project", "Hours", "Note", "Status", ""]}>
-                {mine.map((e) => (
-                  <tr key={e.id}>
-                    <Td>{formatDate(e.date, "EEE d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td><Td className="text-muted-foreground">{e.note}</Td><Td><StatusBadge status={e.status} /></Td>
-                    <Td>{(e.status === "draft" || e.status === "rejected") && <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => run(() => api.timesheets.removeEntry(e.id), "Deleted")}><Trash2 /></Button>}</Td>
-                  </tr>
-                ))}
-              </Table>
+              <Paginated items={mine} label="entries">{(pageItems) => (
+                <Table head={["Date", "Project", "Hours", "Note", "Status", ""]}>
+                  {pageItems.map((e) => (
+                    <tr key={e.id}>
+                      <Td>{formatDate(e.date, "EEE d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td><Td className="text-muted-foreground">{e.note}</Td><Td><StatusBadge status={e.status} /></Td>
+                      <Td>{(e.status === "draft" || e.status === "rejected") && <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => run(() => api.timesheets.removeEntry(e.id), "Deleted")}><Trash2 /></Button>}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              )}</Paginated>
             )}
           </Section>
         </div>
@@ -76,14 +79,16 @@ export default function TimesheetsPage() {
       {tab === "approvals" && (
         <Section title="Submitted by your team">
           {team.length === 0 ? <EmptyState title="Nothing submitted" /> : (
-            <Table head={["Employee", "Date", "Project", "Hours", "Status / action"]}>
-              {team.map((e) => (
-                <tr key={e.id}>
-                  <Td>{people.name(e.userId)}</Td><Td>{formatDate(e.date, "d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td>
-                  <Td>{e.status === "submitted" ? <ApproveButtons onApprove={() => run(() => api.timesheets.review(e.id, true), "Approved")} onReject={() => run(() => api.timesheets.review(e.id, false), "Rejected")} /> : <StatusBadge status={e.status} />}</Td>
-                </tr>
-              ))}
-            </Table>
+            <Paginated items={team} label="entries">{(pageItems) => (
+              <Table head={["Employee", "Date", "Project", "Hours", "Status / action"]}>
+                {pageItems.map((e) => (
+                  <tr key={e.id}>
+                    <Td>{people.name(e.userId)}</Td><Td>{formatDate(e.date, "d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td>
+                    <Td>{e.status === "submitted" ? <ApproveButtons onApprove={() => run(() => api.timesheets.review(e.id, true), "Approved")} onReject={() => run(() => api.timesheets.review(e.id, false), "Rejected")} /> : <StatusBadge status={e.status} />}</Td>
+                  </tr>
+                ))}
+              </Table>
+            )}</Paginated>
           )}
         </Section>
       )}
@@ -91,21 +96,23 @@ export default function TimesheetsPage() {
       {tab === "projects" && (
         <div className="space-y-3">
           <div className="flex justify-end"><Button size="sm" onClick={() => setProject({ v: { name: "", code: "", client: "Internal", status: "active", memberIds: [], billable: true } })}><Plus /> New project</Button></div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {data.projects.map((p) => {
-              const hours = data.entries.filter((e) => e.projectId === p.id && e.status === "approved").reduce((s, e) => s + e.hours, 0);
-              return (
-                <Card key={p.id} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div><p className="font-semibold">{p.name} <span className="text-xs font-normal text-muted-foreground">{p.code}</span></p><p className="text-xs text-muted-foreground">{p.client}</p></div>
-                    <StatusBadge status={p.status} />
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs"><Badge>{p.memberIds.length} members</Badge><Badge tone="green">{hours} approved h</Badge>{p.billable && <Badge tone="violet">Billable</Badge>}</div>
-                  <Button size="sm" variant="outline" className="mt-3" onClick={() => setProject({ id: p.id, v: { name: p.name, code: p.code, client: p.client, status: p.status, memberIds: p.memberIds, billable: p.billable } })}>Edit</Button>
-                </Card>
-              );
-            })}
-          </div>
+          <Paginated items={data.projects} label="projects" variant="card">{(pageItems) => (
+            <div className="grid gap-3 md:grid-cols-2">
+              {pageItems.map((p) => {
+                const hours = data.entries.filter((e) => e.projectId === p.id && e.status === "approved").reduce((s, e) => s + e.hours, 0);
+                return (
+                  <Card key={p.id} className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div><p className="font-semibold">{p.name} <span className="text-xs font-normal text-muted-foreground">{p.code}</span></p><p className="text-xs text-muted-foreground">{p.client}</p></div>
+                      <StatusBadge status={p.status} />
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs"><Badge>{p.memberIds.length} members</Badge><Badge tone="green">{hours} approved h</Badge>{p.billable && <Badge tone="violet">Billable</Badge>}</div>
+                    <Button size="sm" variant="outline" className="mt-3" onClick={() => setProject({ id: p.id, v: { name: p.name, code: p.code, client: p.client, status: p.status, memberIds: p.memberIds, billable: p.billable } })}>Edit</Button>
+                  </Card>
+                );
+              })}
+            </div>
+          )}</Paginated>
         </div>
       )}
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section, StatCard } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -42,24 +43,26 @@ export default function AssetsPage() {
       )}
       <Section title="Inventory">
         {data.length === 0 ? <EmptyState title="No assets" /> : (
-          <Table head={["Asset", "Type", "Serial", "Value", "Assigned to", "Status", ...(isHr ? [""] : [])]}>
-            {data.map((a) => (
-              <tr key={a.id}>
-                <Td className="font-medium">{a.name}</Td><Td>{humanize(a.type)}</Td><Td className="text-muted-foreground">{a.serialNo}</Td><Td>{money(a.value)}</Td>
-                <Td>{a.assignedTo ? <>{people.name(a.assignedTo)}<span className="block text-xs text-muted-foreground">since {formatDate(a.assignedAt)}</span></> : "—"}</Td>
-                <Td><StatusBadge status={a.status} /></Td>
-                {isHr && (
-                  <Td><div className="flex justify-end gap-1">
-                    {a.status === "available" && <Button size="sm" variant="outline" onClick={() => setAssigning({ id: a.id, userId: "" })}>Assign</Button>}
-                    {a.status === "assigned" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.returnAsset(a.id), "Returned")}>Return</Button>}
-                    {a.status === "repair" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.setStatus(a.id, "available"), "Back in stock")}>Repaired</Button>}
-                    {a.status === "available" && <Button size="sm" variant="ghost" onClick={() => run(() => api.assets.setStatus(a.id, "repair"), "Sent to repair")}>Repair</Button>}
-                    {a.status !== "assigned" && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${a.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.assets.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
-                  </div></Td>
-                )}
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={data} label="assets">{(pageItems) => (
+            <Table head={["Asset", "Type", "Serial", "Value", "Assigned to", "Status", ...(isHr ? [""] : [])]}>
+              {pageItems.map((a) => (
+                <tr key={a.id}>
+                  <Td className="font-medium">{a.name}</Td><Td>{humanize(a.type)}</Td><Td className="text-muted-foreground">{a.serialNo}</Td><Td>{money(a.value)}</Td>
+                  <Td>{a.assignedTo ? <>{people.name(a.assignedTo)}<span className="block text-xs text-muted-foreground">since {formatDate(a.assignedAt)}</span></> : "—"}</Td>
+                  <Td><StatusBadge status={a.status} /></Td>
+                  {isHr && (
+                    <Td><div className="flex justify-end gap-1">
+                      {a.status === "available" && <Button size="sm" variant="outline" onClick={() => setAssigning({ id: a.id, userId: "" })}>Assign</Button>}
+                      {a.status === "assigned" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.returnAsset(a.id), "Returned")}>Return</Button>}
+                      {a.status === "repair" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.setStatus(a.id, "available"), "Back in stock")}>Repaired</Button>}
+                      {a.status === "available" && <Button size="sm" variant="ghost" onClick={() => run(() => api.assets.setStatus(a.id, "repair"), "Sent to repair")}>Repair</Button>}
+                      {a.status !== "assigned" && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${a.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.assets.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
+                    </div></Td>
+                  )}
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         )}
       </Section>
       <Dialog open={!!edit} onClose={() => setEdit(undefined)} title="Add asset"

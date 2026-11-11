@@ -3,6 +3,7 @@
 import * as React from "react";
 import { FilePen, FileText, Pencil, Plus, Signature, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -56,26 +57,28 @@ export default function DocumentsPage() {
   const signed = (d: CompanyDocument) => d.signatures?.some((s) => s.userId === user.id);
 
   const grid = (list: CompanyDocument[]) => (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {list.map((d) => {
-        const acked = d.acknowledgedBy.includes(user.id);
-        return (
-          <Card key={d.id} className="flex flex-col p-4">
-            <button className="flex items-start gap-3 text-left" onClick={() => { setViewing(d); setSignName(""); }}>
-              <FileText className="mt-0.5 size-5 shrink-0 text-primary" />
-              <span className="min-w-0"><span className="block font-medium hover:underline">{d.title}</span><span className="block text-xs text-muted-foreground">{humanize(d.category)} · {formatDate(d.createdAt.slice(0, 10))}{d.userId && isHr && ` · ${people.name(d.userId)}`}</span></span>
-            </button>
-            <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-              {d.requiresSignature && (d.signatures?.length ? <Badge tone="green">Signed</Badge> : <Badge tone="amber">Awaiting signature</Badge>)}
-              {!d.requiresSignature && d.requiresAck && (acked ? <Badge tone="green">Acknowledged</Badge> : <Badge tone="amber">Needs acknowledgement</Badge>)}
-              {d.fileId && <Badge>Attachment</Badge>}
-              {isHr && d.requiresAck && !d.userId && <span className="text-xs text-muted-foreground">{d.acknowledgedBy.length} acks</span>}
-              {isHr && <ConfirmButton className="ml-auto" variant="ghost" size="icon" aria-label="Delete" title={`Delete ${d.title}?`} confirmLabel="Delete" onConfirm={() => run(() => api.documents.remove(d.id), "Deleted")}><Trash2 /></ConfirmButton>}
-            </div>
-          </Card>
-        );
-      })}
-    </div>
+    <Paginated items={list} label="documents" variant="card">{(pageItems) => (
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {pageItems.map((d) => {
+          const acked = d.acknowledgedBy.includes(user.id);
+          return (
+            <Card key={d.id} className="flex flex-col p-4">
+              <button className="flex items-start gap-3 text-left" onClick={() => { setViewing(d); setSignName(""); }}>
+                <FileText className="mt-0.5 size-5 shrink-0 text-primary" />
+                <span className="min-w-0"><span className="block font-medium hover:underline">{d.title}</span><span className="block text-xs text-muted-foreground">{humanize(d.category)} · {formatDate(d.createdAt.slice(0, 10))}{d.userId && isHr && ` · ${people.name(d.userId)}`}</span></span>
+              </button>
+              <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+                {d.requiresSignature && (d.signatures?.length ? <Badge tone="green">Signed</Badge> : <Badge tone="amber">Awaiting signature</Badge>)}
+                {!d.requiresSignature && d.requiresAck && (acked ? <Badge tone="green">Acknowledged</Badge> : <Badge tone="amber">Needs acknowledgement</Badge>)}
+                {d.fileId && <Badge>Attachment</Badge>}
+                {isHr && d.requiresAck && !d.userId && <span className="text-xs text-muted-foreground">{d.acknowledgedBy.length} acks</span>}
+                {isHr && <ConfirmButton className="ml-auto" variant="ghost" size="icon" aria-label="Delete" title={`Delete ${d.title}?`} confirmLabel="Delete" onConfirm={() => run(() => api.documents.remove(d.id), "Deleted")}><Trash2 /></ConfirmButton>}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    )}</Paginated>
   );
 
   const tab = canAuthor ? picked : "docs";
@@ -96,19 +99,21 @@ export default function DocumentsPage() {
 
       {tab === "templates" && isHr && (
         <Section title="Letter templates" actions={<Button size="sm" onClick={() => setTpl({ v: { name: "", kind: "custom", body: "Dear {{name}},\n\n", requiresSignature: false } })}><Plus /> New template</Button>}>
-          <Table head={["Template", "Kind", "Signature", ""]}>
-            {data.templates.map((t) => (
-              <tr key={t.id}>
-                <Td className="font-medium">{t.name} {"builtIn" in t && t.builtIn && <Badge>Built-in</Badge>}</Td>
-                <Td>{humanize(t.kind)}</Td><Td>{t.requiresSignature ? "Required" : "—"}</Td>
-                <Td><div className="flex justify-end gap-1">
-                  <Button size="sm" variant="outline" onClick={() => setGenerate({ templateId: t.id, userId: "" })}>Use</Button>
-                  <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setTpl({ id: t.id, v: { name: t.name, kind: t.kind, body: t.body, requiresSignature: t.requiresSignature } })}><Pencil /></Button>
-                  {!("builtIn" in t && t.builtIn) && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${t.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.documents.removeTemplate(t.id), "Deleted")}><Trash2 /></ConfirmButton>}
-                </div></Td>
-              </tr>
-            ))}
-          </Table>
+          <Paginated items={data.templates} label="templates">{(pageItems) => (
+            <Table head={["Template", "Kind", "Signature", ""]}>
+              {pageItems.map((t) => (
+                <tr key={t.id}>
+                  <Td className="font-medium">{t.name} {"builtIn" in t && t.builtIn && <Badge>Built-in</Badge>}</Td>
+                  <Td>{humanize(t.kind)}</Td><Td>{t.requiresSignature ? "Required" : "—"}</Td>
+                  <Td><div className="flex justify-end gap-1">
+                    <Button size="sm" variant="outline" onClick={() => setGenerate({ templateId: t.id, userId: "" })}>Use</Button>
+                    <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setTpl({ id: t.id, v: { name: t.name, kind: t.kind, body: t.body, requiresSignature: t.requiresSignature } })}><Pencil /></Button>
+                    {!("builtIn" in t && t.builtIn) && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${t.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.documents.removeTemplate(t.id), "Deleted")}><Trash2 /></ConfirmButton>}
+                  </div></Td>
+                </tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
 

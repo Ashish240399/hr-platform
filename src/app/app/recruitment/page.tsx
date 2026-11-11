@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CalendarClock, ExternalLink, Pencil, Plus, Star, UserCheck } from "lucide-react";
 import { EmptyState, PageHeader, TempPasswordDialog } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -65,14 +66,16 @@ export default function RecruitmentPage() {
       {myInterviews.length > 0 && (
         <Card className="mb-4 p-4">
           <p className="mb-2 text-sm font-semibold">Interviews you are taking</p>
-          <ul className="space-y-1.5 text-sm">
-            {myInterviews.map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span><b>{candName(i.candidateId)}</b> · {i.round} · {i.scheduledAt.replace("T", " ").slice(0, 16)} · {i.mode}{i.where && ` · ${i.where}`}</span>
-                <Button size="sm" variant="outline" onClick={() => setScoring({ id: i.id, rating: 0, recommendation: "yes", notes: "" })}>Submit scorecard</Button>
-              </li>
-            ))}
-          </ul>
+          <Paginated items={myInterviews} label="interviews" footerClassName="-mx-4 mt-3 -mb-4">{(pageItems) => (
+            <ul className="space-y-1.5 text-sm">
+              {pageItems.map((i) => (
+                <li key={i.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span><b>{candName(i.candidateId)}</b> · {i.round} · {i.scheduledAt.replace("T", " ").slice(0, 16)} · {i.mode}{i.where && ` · ${i.where}`}</span>
+                  <Button size="sm" variant="outline" onClick={() => setScoring({ id: i.id, rating: 0, recommendation: "yes", notes: "" })}>Submit scorecard</Button>
+                </li>
+              ))}
+            </ul>
+          )}</Paginated>
         </Card>
       )}
       {data.jobs.length === 0 ? <Card><EmptyState title="No openings" /></Card> : (

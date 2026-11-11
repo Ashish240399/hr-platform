@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { ConfirmButton, EmptyState, PageHeader, Section } from "@/components/shared";
+import { Paginated } from "@/components/shared/data-pagination";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -81,32 +82,38 @@ export default function OrganizationPage() {
       )}
       {tab === "departments" && (
         <Section title={`${data.departments.length} departments`} actions={addBtn("departments", { name: "", code: "", headId: "", parentId: "", costCenter: "" })}>
-          <Table head={["Department", "Code", "Head", "Cost centre", "People", ""]}>
-            {tree.map(({ d, depth }) => (
-              <tr key={d.id}><Td className="font-medium"><span style={{ paddingLeft: depth * 18 }}>{depth > 0 && <span className="mr-1 text-muted-foreground">↳</span>}{d.name}</span></Td><Td>{d.code}</Td><Td>{people.name(d.headId)}</Td><Td>{d.costCenter ?? "—"}</Td><Td>{count("departmentId", d.id)}</Td>
-                <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", parentId: d.parentId ?? "", costCenter: d.costCenter ?? "" }, () => api.organization.removeDepartment(d.id))}</Td></tr>
-            ))}
-          </Table>
+          <Paginated items={tree} label="departments">{(pageItems) => (
+            <Table head={["Department", "Code", "Head", "Cost centre", "People", ""]}>
+              {pageItems.map(({ d, depth }) => (
+                <tr key={d.id}><Td className="font-medium"><span style={{ paddingLeft: depth * 18 }}>{depth > 0 && <span className="mr-1 text-muted-foreground">↳</span>}{d.name}</span></Td><Td>{d.code}</Td><Td>{people.name(d.headId)}</Td><Td>{d.costCenter ?? "—"}</Td><Td>{count("departmentId", d.id)}</Td>
+                  <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", parentId: d.parentId ?? "", costCenter: d.costCenter ?? "" }, () => api.organization.removeDepartment(d.id))}</Td></tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
       {tab === "designations" && (
         <Section title={`${data.designations.length} designations`} actions={addBtn("designations", { name: "", level: "1" })}>
-          <Table head={["Designation", "Level", "People", ""]}>
-            {data.designations.map((d) => (
-              <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>L{d.level}</Td><Td>{count("designationId", d.id)}</Td>
-                <Td>{rowActions("designations", d.id, { name: d.name, level: String(d.level) }, () => api.organization.removeDesignation(d.id))}</Td></tr>
-            ))}
-          </Table>
+          <Paginated items={data.designations} label="designations">{(pageItems) => (
+            <Table head={["Designation", "Level", "People", ""]}>
+              {pageItems.map((d) => (
+                <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>L{d.level}</Td><Td>{count("designationId", d.id)}</Td>
+                  <Td>{rowActions("designations", d.id, { name: d.name, level: String(d.level) }, () => api.organization.removeDesignation(d.id))}</Td></tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
       {tab === "locations" && (
         <Section title={`${data.locations.length} locations`} actions={addBtn("locations", { name: "", city: "", country: "India", latitude: "", longitude: "", radiusMeters: "" })}>
-          <Table head={["Location", "City", "Country", "Clock-in geo-fence", "People", ""]}>
-            {data.locations.map((d) => (
-              <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.city}</Td><Td>{d.country}</Td><Td className="text-muted-foreground">{d.radiusMeters ? `${d.radiusMeters} m` : "Off"}</Td><Td>{count("locationId", d.id)}</Td>
-                <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country, latitude: d.latitude?.toString() ?? "", longitude: d.longitude?.toString() ?? "", radiusMeters: d.radiusMeters?.toString() ?? "" }, () => api.organization.removeLocation(d.id))}</Td></tr>
-            ))}
-          </Table>
+          <Paginated items={data.locations} label="locations">{(pageItems) => (
+            <Table head={["Location", "City", "Country", "Clock-in geo-fence", "People", ""]}>
+              {pageItems.map((d) => (
+                <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.city}</Td><Td>{d.country}</Td><Td className="text-muted-foreground">{d.radiusMeters ? `${d.radiusMeters} m` : "Off"}</Td><Td>{count("locationId", d.id)}</Td>
+                  <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country, latitude: d.latitude?.toString() ?? "", longitude: d.longitude?.toString() ?? "", radiusMeters: d.radiusMeters?.toString() ?? "" }, () => api.organization.removeLocation(d.id))}</Td></tr>
+              ))}
+            </Table>
+          )}</Paginated>
         </Section>
       )}
 

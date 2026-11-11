@@ -11,6 +11,8 @@ import { Field, Select, Textarea } from "@/components/ui/form";
 import { Avatar } from "@/components/ui/misc";
 import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
+import { usePagedQuery } from "@/hooks/use-pagination";
+import { DataPagination } from "@/components/shared/data-pagination";
 import { usePeople } from "@/hooks/use-people";
 import type { Praise } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
@@ -32,18 +34,16 @@ export default function RecognitionPage() {
   const run = useAction();
   const [open, setOpen] = React.useState(false);
   const [v, setV] = React.useState({ toId: "", badge: "team_player" as Praise["badge"], message: "" });
-  const { data } = useLiveQuery(async () => {
-    const [wall, top] = await Promise.all([api.recognition.wall(), api.recognition.leaderboard()]);
-    return { wall, top };
-  });
-  if (!data || !user) return null;
+  const { data } = useLiveQuery(async () => ({ top: await api.recognition.leaderboard() }));
+  const { data: wall, pager } = usePagedQuery((req) => api.paged.recognition.wall(req), {}, [user?.id]);
+  if (!data || !wall || !user) return null;
   return (
     <>
       <PageHeader title="Recognition" description="Celebrate great work, publicly." actions={<Button onClick={() => { setV({ toId: "", badge: "team_player", message: "" }); setOpen(true); }}><Plus /> Give praise</Button>} />
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">
-          {data.wall.length === 0 && <Card><EmptyState title="No praise yet" description="Be the first to recognise a colleague." /></Card>}
-          {data.wall.map((p) => {
+          {wall.total === 0 && <Card><EmptyState title="No praise yet" description="Be the first to recognise a colleague." /></Card>}
+          {wall.items.map((p) => {
             const liked = p.likes.includes(user.id);
             return (
               <Card key={p.id} className="p-4">
@@ -65,6 +65,7 @@ export default function RecognitionPage() {
               </Card>
             );
           })}
+          {wall.total > 0 && <Card><DataPagination {...pager} label="posts" className="border-t-0" /></Card>}
         </div>
         <Section title="Most appreciated">
           <ol className="divide-y">

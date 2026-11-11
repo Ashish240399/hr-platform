@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Plus, Search, Upload } from "lucide-react";
 import { EmptyState, PageHeader, TempPasswordDialog } from "@/components/shared";
+import { DataPagination } from "@/components/shared/data-pagination";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,6 +14,7 @@ import { EmployeeDialog } from "@/components/workspace/employee-form";
 import { ImportEmployeesDialog } from "@/components/workspace/import-employees";
 import { ExportButton } from "@/components/workspace/files";
 import { useLiveQuery } from "@/hooks/use-live-query";
+import { useDebouncedValue, usePagedQuery } from "@/hooks/use-pagination";
 import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
@@ -28,19 +30,24 @@ export default function EmployeesPage() {
   const [created, setCreated] = React.useState<{ password: string; email: string }>();
   const [importing, setImporting] = React.useState(false);
   const { data } = useLiveQuery(async () => {
-    const [people, departments, designations, seats] = await Promise.all([
-      api.employees.directory(showExited),
+    const [departments, designations, seats] = await Promise.all([
       api.organization.departments(),
       api.organization.designations(),
       api.employees.seats(),
     ]);
-    return { people, departments, designations, seats };
-  }, [showExited]);
-  if (!data) return null;
+    return { departments, designations, seats };
+  });
+  const search = useDebouncedValue(q);
+  const { data: people, pager } = usePagedQuery(
+    (req) => api.paged.employees.directory(req, showExited),
+    { q: search, searchIn: ["name", "email", "employeeCode"], filter: dept ? { departmentId: dept } : undefined },
+    [showExited, search, dept],
+  );
+  if (!data || !people) return null;
   const isHr = user?.role === "hr_admin";
   const deptName = (id?: string) => data.departments.find((d) => d.id === id)?.name ?? "—";
   const desigName = (id?: string) => data.designations.find((d) => d.id === id)?.name ?? "—";
-  const list = data.people.filter((p) => (!dept || p.departmentId === dept) && `${p.name} ${p.email} ${p.employeeCode}`.toLowerCase().includes(q.toLowerCase()));
+  const list = people.items;
 
   return (
     <>
@@ -100,6 +107,7 @@ export default function EmployeesPage() {
                 </li>
               ))}
             </ul>
+            <DataPagination {...pager} label="employees" />
           </>
         )}
       </Card>

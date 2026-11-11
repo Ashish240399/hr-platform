@@ -10,6 +10,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
+import { usePagedQuery } from "@/hooks/use-pagination";
+import { DataPagination } from "@/components/shared/data-pagination";
 import { usePeople } from "@/hooks/use-people";
 import { formatDate } from "@/core/infrastructure/dates";
 import { api } from "@/lib/api/client";
@@ -22,18 +24,19 @@ export default function AnnouncementsPage() {
   const [open, setOpen] = React.useState(false);
   const [v, setV] = React.useState({ title: "", body: "", audience: "all" as "all" | "department", departmentId: "", pinned: false, requiresAck: false });
   const { data } = useLiveQuery(async () => {
-    const [feed, departments, canPost] = await Promise.all([api.announcements.feed(), api.organization.departments(), api.announcements.canManage()]);
-    return { feed, departments, canPost };
+    const [departments, canPost] = await Promise.all([api.organization.departments(), api.announcements.canManage()]);
+    return { departments, canPost };
   });
-  if (!data || !user) return null;
+  const { data: feed, pager } = usePagedQuery((req) => api.paged.announcements.feed(req), {}, [user?.id]);
+  if (!data || !feed || !user) return null;
   const canPost = data.canPost;
   const isHr = user.role === "hr_admin";
   return (
     <>
       <PageHeader title="Announcements" actions={canPost && <Button onClick={() => { setV({ title: "", body: "", audience: isHr ? "all" : "department", departmentId: user.departmentId ?? "", pinned: false, requiresAck: false }); setOpen(true); }}><Plus /> Post</Button>} />
       <div className="space-y-3">
-        {data.feed.length === 0 && <Card><EmptyState title="No announcements" /></Card>}
-        {data.feed.map((a) => {
+        {feed.total === 0 && <Card><EmptyState title="No announcements" /></Card>}
+        {feed.items.map((a) => {
           const acked = a.acknowledgedBy.includes(user.id);
           return (
             <Card key={a.id} className="p-5">
@@ -55,6 +58,7 @@ export default function AnnouncementsPage() {
             </Card>
           );
         })}
+        {feed.total > 0 && <Card><DataPagination {...pager} label="announcements" className="border-t-0" /></Card>}
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="New announcement"
         footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.announcements.save(v), "Posted")) setOpen(false); }}>Post</Button></>}>
