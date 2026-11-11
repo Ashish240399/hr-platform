@@ -7,11 +7,13 @@ import { MODULE_UI } from "@/config/module-ui";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog } from "@/core/modules/catalog";
 import { ROLE_LABELS } from "@/lib/utils";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function ModuleCatalogPage() {
-  const services = useServices();
-  const { data } = useLiveQuery(() => ({ plans: services.platform.plans(), overview: services.platform.overview() }));
+  const { data } = useLiveQuery(async () => {
+    const [plans, overview] = await Promise.all([api.platform.plans(), api.platform.overview()]);
+    return { plans, overview };
+  });
   if (!data) return null;
   return (
     <>

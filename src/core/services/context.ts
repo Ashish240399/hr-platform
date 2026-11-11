@@ -1,7 +1,7 @@
 import { authError, forbidden } from "../domain/errors";
 import type { CollectionName, Collections, Company, ModuleId, Plan, Role, User } from "../domain/types";
 import type { EventBus } from "../infrastructure/event-bus";
-import type { KeyValueStore } from "../infrastructure/kv-store";
+import type { SessionStore } from "../infrastructure/session-store";
 import { ModuleCatalog } from "../modules/catalog";
 import type { RepositoryFactory } from "../repositories/key-value-repository";
 import type { IRepository } from "../repositories/repository";
@@ -12,8 +12,6 @@ export interface SessionData {
   impersonatorId?: string;
 }
 
-const SESSION_KEY = "session";
-
 /**
  * Everything a service needs: repositories, the event bus and the identity of
  * the caller. Tenant id and role always come from here, never from the UI.
@@ -22,7 +20,7 @@ export class ServiceContext {
   constructor(
     public readonly repos: RepositoryFactory,
     public readonly bus: EventBus,
-    private readonly store: KeyValueStore,
+    private readonly sessions: SessionStore,
   ) {}
 
   repo<K extends CollectionName>(name: K): IRepository<Collections[K]> {
@@ -30,7 +28,7 @@ export class ServiceContext {
   }
 
   session(): SessionData | undefined {
-    const raw = this.store.get(SESSION_KEY);
+    const raw = this.sessions.read();
     if (!raw) return undefined;
     try {
       const value: unknown = JSON.parse(raw);
@@ -44,13 +42,12 @@ export class ServiceContext {
         ...(typeof session.impersonatorId === "string" ? { impersonatorId: session.impersonatorId } : {}),
       };
     } catch {
-      this.store.remove(SESSION_KEY);
+      this.sessions.write(null);
       return undefined;
     }
   }
   setSession(s: SessionData | undefined) {
-    if (s) this.store.set(SESSION_KEY, JSON.stringify(s));
-    else this.store.remove(SESSION_KEY);
+    this.sessions.write(s ? JSON.stringify(s) : null);
     this.bus.emit({ collection: "*", type: "reset" });
   }
 

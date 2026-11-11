@@ -17,6 +17,7 @@ import { usePeople } from "@/hooks/use-people";
 import type { AttendanceStatus } from "@/core/domain/types";
 import { daysInMonth, formatDate, shiftDays, today, weekday } from "@/core/infrastructure/dates";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 const CELL: Record<string, string> = {
@@ -26,7 +27,7 @@ const CELL: Record<string, string> = {
 };
 
 export default function AttendancePage() {
-  const { services, user, company, canAccess } = useApp();
+  const { user, company, canAccess } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<"me" | "team" | "requests">("me");
@@ -34,23 +35,25 @@ export default function AttendancePage() {
   const [date, setDate] = React.useState(shiftDays(today(), -1));
   const [regOpen, setRegOpen] = React.useState(false);
   const form = useForm({ date: shiftDays(today(), -1), clockIn: "09:30", clockOut: "18:30", reason: "" });
-  const isApprover = services.employees.isManagerOfAnyone();
   const isHr = user?.role === "hr_admin";
+  const hasLeave = canAccess("leave");
 
-  const { data } = useLiveQuery(() => {
-    const leaves = canAccess("leave") ? services.leave.requests().filter((r) => r.userId === user!.id && r.status === "approved") : [];
-    const holidays = canAccess("leave") ? services.leave.holidays(month.slice(0, 4)) : [];
-    return {
-      record: services.attendance.todayRecord(),
-      mine: services.attendance.month(month, user!.id),
-      leaves,
-      holidays,
-      regs: services.attendance.regularizations(),
-      team: isApprover ? services.employees.team() : [],
-      register: isApprover ? services.attendance.forDate(date) : [],
-    };
-  }, [month, date, user?.id]);
+  const { data } = useLiveQuery(async () => {
+    const isApprover = await api.employees.isManagerOfAnyone();
+    const [requests, holidays, record, mine, regs, team, register] = await Promise.all([
+      hasLeave ? api.leave.requests() : [],
+      hasLeave ? api.leave.holidays(month.slice(0, 4)) : [],
+      api.attendance.todayRecord(),
+      api.attendance.month(month, user!.id),
+      api.attendance.regularizations(),
+      isApprover ? api.employees.team() : [],
+      isApprover ? api.attendance.forDate(date) : [],
+    ]);
+    const leaves = requests.filter((r) => r.userId === user!.id && r.status === "approved");
+    return { isApprover, record, mine, leaves, holidays, regs, team, register };
+  }, [month, date, user?.id, hasLeave]);
   if (!data || !company || !user) return null;
+  const isApprover = data.isApprover;
 
   const t = today();
   const statusFor = (d: string) => {
@@ -77,8 +80,8 @@ export default function AttendancePage() {
     <>
       <PageHeader title="Attendance" description={`Shift ${company.settings.shiftStart}–${company.settings.shiftEnd}, ${company.settings.graceMinutes} min grace`}
         actions={<>
-          {!data.record && <Button onClick={() => run(() => services.attendance.clockIn(), "Clocked in")}><LogIn /> Clock in</Button>}
-          {data.record && !data.record.clockOut && <Button variant="outline" onClick={() => run(() => services.attendance.clockOut(), "Clocked out")}><LogOut /> Clock out ({data.record.clockIn})</Button>}
+          {!data.record && <Button onClick={() => run(() => api.attendance.clockIn(), "Clocked in")}><LogIn /> Clock in</Button>}
+          {data.record && !data.record.clockOut && <Button variant="outline" onClick={() => run(() => api.attendance.clockOut(), "Clocked out")}><LogOut /> Clock out ({data.record.clockIn})</Button>}
           <Button variant="outline" onClick={() => setRegOpen(true)}><Plus /> Regularize</Button>
         </>} />
       {tabs.length > 1 && <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={tabs} /></div>}
@@ -134,7 +137,7 @@ export default function AttendancePage() {
                   <Td><StatusBadge status={rec?.status ?? "absent"} /></Td>
                   {isHr && (
                     <Td>
-                      <Select className="h-8 w-32 text-xs" value={rec?.status ?? ""} aria-label={`Mark ${p.name}`} onChange={(e) => run(() => services.attendance.adminMark(p.id, date, e.target.value as AttendanceStatus), "Attendance updated")}>
+                      <Select className="h-8 w-32 text-xs" value={rec?.status ?? ""} aria-label={`Mark ${p.name}`} onChange={(e) => run(() => api.attendance.adminMark(p.id, date, e.target.value as AttendanceStatus), "Attendance updated")}>
                         <option value="" disabled>—</option>
                         {["present", "late", "half_day", "wfh", "absent"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
                       </Select>
@@ -158,7 +161,7 @@ export default function AttendancePage() {
                     <p className="text-muted-foreground">{r.clockIn}–{r.clockOut} · {r.reason}</p>
                   </div>
                   {r.status === "pending" ? (
-                    <ApproveButtons onApprove={() => run(() => services.attendance.reviewRegularization(r.id, true), "Approved")} onReject={() => run(() => services.attendance.reviewRegularization(r.id, false), "Rejected")} />
+                    <ApproveButtons onApprove={() => run(() => api.attendance.reviewRegularization(r.id, true), "Approved")} onReject={() => run(() => api.attendance.reviewRegularization(r.id, false), "Rejected")} />
                   ) : <StatusBadge status={r.status} />}
                 </li>
               ))}
@@ -168,7 +171,7 @@ export default function AttendancePage() {
       )}
 
       <Dialog open={regOpen} onClose={() => setRegOpen(false)} title="Regularize attendance" description="Correct a missed or wrong clock-in. Your manager approves it."
-        footer={<><Button variant="outline" onClick={() => setRegOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.attendance.requestRegularization(form.values), "Request sent")) { setRegOpen(false); form.reset(); } }}>Submit</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setRegOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.attendance.requestRegularization(form.values), "Request sent")) { setRegOpen(false); form.reset(); } }}>Submit</Button></>}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Date"><Input type="date" max={t} {...form.bind("date")} /></Field>
           <Field label="Clock in"><Input type="time" {...form.bind("clockIn")} /></Field>

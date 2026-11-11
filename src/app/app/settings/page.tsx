@@ -10,6 +10,7 @@ import { useAction } from "@/hooks/use-action";
 import type { CompanySettings } from "@/core/domain/types";
 import { MODULES } from "@/core/modules/catalog";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -22,7 +23,7 @@ export default function SettingsPage() {
 }
 
 function SettingsForm({ initial }: { initial: CompanySettings }) {
-  const { services, company, plan, modules } = useApp();
+  const { company, plan, modules } = useApp();
   const run = useAction();
   const [s, setS] = React.useState<CompanySettings>(initial);
   if (!company) return null;
@@ -55,7 +56,7 @@ function SettingsForm({ initial }: { initial: CompanySettings }) {
               <Field label="Time zone"><Input {...str("timezone")} /></Field>
               <Field label="Salary day of month"><Input type="number" min={1} max={28} {...num("payrollDay")} /></Field>
             </div>
-            <Button onClick={() => run(() => services.workspace.updateSettings(s), "Settings saved")}>Save settings</Button>
+            <Button onClick={() => run(() => api.workspace.updateSettings(s), "Settings saved")}>Save settings</Button>
           </div>
         </Section>
         <Section title={`Your plan: ${plan?.name}`}>

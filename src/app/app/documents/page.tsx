@@ -14,16 +14,17 @@ import { usePeople } from "@/hooks/use-people";
 import type { CompanyDocument } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
 import { humanize } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function DocumentsPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [viewing, setViewing] = React.useState<CompanyDocument>();
   const [open, setOpen] = React.useState(false);
   const [v, setV] = React.useState({ title: "", category: "policy" as CompanyDocument["category"], body: "", userId: "", requiresAck: false });
-  const { data } = useLiveQuery(() => services.documents.documents());
+  const { data } = useLiveQuery(() => api.documents.documents());
   if (!data || !user) return null;
   const isHr = user.role === "hr_admin";
   const company = data.filter((d) => !d.userId);
@@ -43,7 +44,7 @@ export default function DocumentsPage() {
             <div className="mt-auto flex items-center gap-2 pt-3">
               {d.requiresAck && (acked ? <Badge tone="green">Acknowledged</Badge> : <Badge tone="amber">Needs acknowledgement</Badge>)}
               {isHr && d.requiresAck && <span className="text-xs text-muted-foreground">{d.acknowledgedBy.length} acks</span>}
-              {isHr && <ConfirmButton className="ml-auto" variant="ghost" size="icon" aria-label="Delete" title={`Delete ${d.title}?`} confirmLabel="Delete" onConfirm={() => run(() => services.documents.remove(d.id), "Deleted")}><Trash2 /></ConfirmButton>}
+              {isHr && <ConfirmButton className="ml-auto" variant="ghost" size="icon" aria-label="Delete" title={`Delete ${d.title}?`} confirmLabel="Delete" onConfirm={() => run(() => api.documents.remove(d.id), "Deleted")}><Trash2 /></ConfirmButton>}
             </div>
           </Card>
         );
@@ -60,12 +61,12 @@ export default function DocumentsPage() {
       {personal.length === 0 ? <Card><EmptyState title="No documents" /></Card> : grid(personal)}
 
       <Dialog open={!!live} onClose={() => setViewing(undefined)} wide title={live?.title ?? ""} description={live ? humanize(live.category) : undefined}
-        footer={live?.requiresAck && !live.acknowledgedBy.includes(user.id) ? <Button onClick={() => run(() => services.documents.acknowledge(live.id), "Acknowledged")}>I have read and acknowledge this</Button> : undefined}>
+        footer={live?.requiresAck && !live.acknowledgedBy.includes(user.id) ? <Button onClick={() => run(() => api.documents.acknowledge(live.id), "Acknowledged")}>I have read and acknowledge this</Button> : undefined}>
         <div className="text-sm leading-relaxed whitespace-pre-line">{live?.body}</div>
       </Dialog>
 
       <Dialog open={open} onClose={() => setOpen(false)} wide title="Add document" description="Paste the content. File uploads arrive with storage in phase 2."
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.documents.save(v), "Document added")) setOpen(false); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.documents.save(v), "Document added")) setOpen(false); }}>Save</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Title" className="sm:col-span-2"><Input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
           <Field label="Category"><Select value={v.category} onChange={(e) => setV({ ...v, category: e.target.value as CompanyDocument["category"] })}>{["policy", "handbook", "letter", "form", "other"].map((c) => <option key={c} value={c}>{humanize(c)}</option>)}</Select></Field>

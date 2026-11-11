@@ -1,0 +1,122 @@
+import { API_CONTRACT, type ApiContract, type ApiEnvelope, type ResourceName, type SessionPayload } from "@/api/contract";
+import type { ServiceContainer } from "@/core/container";
+
+/** Error returned by the API; `code` mirrors the server's domain error codes. */
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/**
+ * Data-change notifications. Every successful command bumps the version so
+ * live queries refetch; other open tabs are told over a BroadcastChannel.
+ */
+export class ChangeFeed {
+  private version = 0;
+  private readonly listeners = new Set<() => void>();
+  private readonly channel =
+    typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("peoplix:changes") : undefined;
+
+  constructor() {
+    this.channel?.addEventListener("message", () => this.bump());
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getVersion = () => this.version;
+
+  /** Local change: refresh this tab and notify the others. */
+  publish() {
+    this.bump();
+    this.channel?.postMessage(this.version);
+  }
+
+  private bump() {
+    this.version++;
+    for (const l of this.listeners) l();
+  }
+}
+
+/** Thin HTTP client for /api/v1. Use the typed `api` object below rather than this directly. */
+export class ApiClient {
+  constructor(private readonly baseUrl = "/api/v1", readonly changes = new ChangeFeed()) {}
+
+  query<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
+    const qs = args.length ? `?args=${encodeURIComponent(JSON.stringify(args))}` : "";
+    return this.send<T>("GET", this.path(resource, action) + qs);
+  }
+
+  async command<T>(resource: string, action: string, args: unknown[] = []): Promise<T> {
+    const out = await this.send<T>("POST", this.path(resource, action), { args });
+    this.changes.publish();
+    return out;
+  }
+
+  session(): Promise<SessionPayload> {
+    return this.query<SessionPayload>("session", "");
+  }
+
+  resetDemo(): Promise<void> {
+    return this.command<void>("system", "reset");
+  }
+
+  private path(resource: string, action: string) {
+    return [this.baseUrl, resource, action].filter(Boolean).map((p, i) => (i === 0 ? p : encodeURIComponent(p))).join("/");
+  }
+
+  private async send<T>(method: "GET" | "POST", url: string, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: body === undefined ? undefined : { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, "NETWORK", "Can't reach the server. Check your connection and try again.");
+    }
+    const envelope = (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
+    if (!res.ok || !envelope || "error" in envelope) {
+      const err = envelope && "error" in envelope ? envelope.error : { code: "HTTP", message: `Request failed (${res.status})` };
+      // Session expired or revoked: let the shell re-read the session and redirect.
+      if (res.status === 401) this.changes.publish();
+      throw new ApiError(res.status, err.code, err.message);
+    }
+    return (envelope.data ?? undefined) as T;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Typed facade generated from the shared contract                     */
+/* ------------------------------------------------------------------ */
+
+type Remote<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
+type ExposedMethod<R extends ResourceName> = ApiContract[R]["queries"][number] | ApiContract[R]["commands"][number];
+
+/** `api.leave.apply(...)` has the same signature as `LeaveService.apply`, but returns a Promise. */
+export type RemoteApi = {
+  [R in ResourceName]: { [M in ExposedMethod<R>]: Remote<ServiceContainer[R][M & keyof ServiceContainer[R]]> };
+};
+
+function createApi(client: ApiClient): RemoteApi {
+  const out: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>> = {};
+  for (const [resource, spec] of Object.entries(API_CONTRACT) as [string, { queries: readonly string[]; commands: readonly string[] }][]) {
+    const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+    for (const q of spec.queries) methods[q] = (...args) => client.query(resource, q, args);
+    for (const c of spec.commands) methods[c] = (...args) => client.command(resource, c, args);
+    out[resource] = methods;
+  }
+  return out as unknown as RemoteApi;
+}
+
+export const apiClient = new ApiClient();
+export const api = createApi(apiClient);

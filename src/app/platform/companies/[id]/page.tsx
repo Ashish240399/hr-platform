@@ -16,16 +16,15 @@ import type { CompanyStatus } from "@/core/domain/types";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog, type ModuleCategory } from "@/core/modules/catalog";
 import { formatDate } from "@/core/infrastructure/dates";
 import { money } from "@/lib/utils";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function CompanyDetail() {
   const { id } = useParams<{ id: string }>();
-  const services = useServices();
   const router = useRouter();
   const run = useAction();
-  const { data, error } = useLiveQuery(() => {
-    const company = services.platform.company(id);
-    return { m: services.platform.metrics(company), plans: services.platform.plans() };
+  const { data, error } = useLiveQuery(async () => {
+    const [company, plans] = await Promise.all([api.platform.company(id), api.platform.plans()]);
+    return { m: await api.platform.metrics(company), plans };
   }, [id]);
   const [edit, setEdit] = React.useState<{ name: string; contactEmail: string; industry: string }>();
 
@@ -41,7 +40,7 @@ export default function CompanyDetail() {
         title={c.name}
         description={`${c.industry} · ${c.country} · created ${formatDate(c.createdAt.slice(0, 10))}`}
         actions={
-          <Button variant="outline" disabled={c.status === "suspended"} onClick={() => { if (run(() => services.auth.impersonate(c.id)) !== undefined) router.push("/app"); }}>
+          <Button variant="outline" disabled={c.status === "suspended"} onClick={async () => { if ((await run(() => api.auth.impersonate(c.id))) !== undefined) router.push("/app"); }}>
             <LogIn /> Open workspace as HR admin
           </Button>
         }
@@ -58,12 +57,12 @@ export default function CompanyDetail() {
           <Section title="Subscription">
             <div className="space-y-4 p-4">
               <Field label="Plan" hint="Downgrading removes modules the new plan does not include.">
-                <Select value={c.planId} onChange={(e) => run(() => services.platform.setPlan(c.id, e.target.value), "Plan updated")}>
+                <Select value={c.planId} onChange={(e) => run(() => api.platform.setPlan(c.id, e.target.value), "Plan updated")}>
                   {plans.map((p) => <option key={p.id} value={p.id}>{p.name} (₹{p.pricePerEmployee}, {p.seatLimit} seats)</option>)}
                 </Select>
               </Field>
               <Field label="Status">
-                <Select value={c.status} onChange={(e) => run(() => services.platform.setStatus(c.id, e.target.value as CompanyStatus), "Status updated")}>
+                <Select value={c.status} onChange={(e) => run(() => api.platform.setStatus(c.id, e.target.value as CompanyStatus), "Status updated")}>
                   <option value="active">Active</option>
                   <option value="trial">Trial</option>
                   <option value="suspended">Suspended (blocks sign-in)</option>
@@ -79,7 +78,7 @@ export default function CompanyDetail() {
                 <Field label="Industry"><Input value={edit.industry} onChange={(e) => setEdit({ ...edit, industry: e.target.value })} /></Field>
                 <Field label="Contact email"><Input value={edit.contactEmail} onChange={(e) => setEdit({ ...edit, contactEmail: e.target.value })} /></Field>
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={() => run(() => services.platform.updateCompany(c.id, edit), "Saved") && setEdit(undefined)}>Save</Button>
+                  <Button size="sm" onClick={async () => { if (await run(() => api.platform.updateCompany(c.id, edit), "Saved")) setEdit(undefined); }}>Save</Button>
                   <Button size="sm" variant="ghost" onClick={() => setEdit(undefined)}>Cancel</Button>
                 </div>
               </div>
@@ -96,7 +95,7 @@ export default function CompanyDetail() {
             <p className="text-sm font-semibold text-danger">Danger zone</p>
             <p className="mt-1 mb-3 text-xs text-muted-foreground">Deletes the company, its users and every record it owns.</p>
             <ConfirmButton variant="danger" size="sm" title={`Delete ${c.name}?`} confirmLabel="Delete permanently"
-              onConfirm={() => { const r = run(() => services.platform.deleteCompany(c.id), "Company deleted"); if (r !== undefined) router.push("/platform/companies"); return r; }}>
+              onConfirm={async () => { const r = await run(() => api.platform.deleteCompany(c.id), "Company deleted"); if (r !== undefined) router.push("/platform/companies"); return r; }}>
               <Trash2 /> Delete company
             </ConfirmButton>
           </Card>
@@ -132,7 +131,7 @@ export default function CompanyDetail() {
                           <p className="truncate text-xs text-muted-foreground">{mod.tagline}</p>
                         </div>
                         <Switch label={`${mod.name} for ${c.name}`} checked={on} disabled={mod.core}
-                          onChange={(v) => run(() => services.platform.setModule(c.id, mod.id, v), v ? (inPlan ? `${mod.name} enabled` : `${mod.name} granted as add-on`) : `${mod.name} disabled`)} />
+                          onChange={(v) => run(() => api.platform.setModule(c.id, mod.id, v), v ? (inPlan ? `${mod.name} enabled` : `${mod.name} granted as add-on`) : `${mod.name} disabled`)} />
                       </li>
                     );
                   })}

@@ -16,27 +16,33 @@ import { usePeople } from "@/hooks/use-people";
 import type { UserStatus } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
 import { humanize, money, ROLE_LABELS } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function EmployeeProfile() {
   const { id } = useParams<{ id: string }>();
-  const { services, user, canAccess } = useApp();
+  const { user, canAccess } = useApp();
   const people = usePeople();
   const run = useAction();
   const [editing, setEditing] = React.useState(false);
   const [password, setPassword] = React.useState<string>();
-  const { data, error } = useLiveQuery(() => {
-    const p = services.employees.profile(id);
-    const canSeeDetail = user?.role === "hr_admin" || user?.id === id || services.employees.team().some((t) => t.id === id);
-    return {
-      p,
-      departments: services.organization.departments(),
-      designations: services.organization.designations(),
-      locations: services.organization.locations(),
-      balances: canAccess("leave") && canSeeDetail ? services.leave.balances(id) : [],
-      assets: canAccess("assets") && canSeeDetail ? services.assets.assets().filter((a) => a.assignedTo === id) : [],
-    };
-  }, [id]);
+  const hasLeave = canAccess("leave");
+  const hasAssets = canAccess("assets");
+  const { data, error } = useLiveQuery(async () => {
+    const [p, team, departments, designations, locations] = await Promise.all([
+      api.employees.profile(id),
+      api.employees.team(),
+      api.organization.departments(),
+      api.organization.designations(),
+      api.organization.locations(),
+    ]);
+    const canSeeDetail = user?.role === "hr_admin" || user?.id === id || team.some((t) => t.id === id);
+    const [balances, assets] = await Promise.all([
+      hasLeave && canSeeDetail ? api.leave.balances(id) : [],
+      hasAssets && canSeeDetail ? api.assets.assets() : [],
+    ]);
+    return { p, departments, designations, locations, balances, assets: assets.filter((a) => a.assignedTo === id) };
+  }, [id, user?.id, hasLeave, hasAssets]);
   if (error) return <ErrorState message={error} />;
   if (!data) return null;
   const { p } = data;
@@ -86,7 +92,7 @@ export default function EmployeeProfile() {
         <div className="flex flex-wrap gap-2">
           {(isHr || isSelf) && <Button variant="outline" onClick={() => setEditing(true)}><Pencil /> Edit</Button>}
           {isHr && !isSelf && (
-            <ConfirmButton variant="outline" title="Issue a temporary password?" description="Their current password stops working." confirmLabel="Issue" onConfirm={() => { const r = run(() => services.employees.resetPassword(id)); if (r) setPassword(r); return r; }}>
+            <ConfirmButton variant="outline" title="Issue a temporary password?" description="Their current password stops working." confirmLabel="Issue" onConfirm={async () => { const r = await run(() => api.employees.resetPassword(id)); if (r) setPassword(r); return r; }}>
               <KeyRound /> Reset password
             </ConfirmButton>
           )}
@@ -103,7 +109,7 @@ export default function EmployeeProfile() {
           {isHr && !isSelf && (
             <Section title="Account status">
               <div className="p-4">
-                <Select value={p.status} aria-label="Status" onChange={(e) => run(() => services.employees.update(id, { status: e.target.value as UserStatus }), "Status updated")}>
+                <Select value={p.status} aria-label="Status" onChange={(e) => run(() => api.employees.update(id, { status: e.target.value as UserStatus }), "Status updated")}>
                   {["active", "invited", "on_notice", "exited", "disabled"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
                 </Select>
                 <p className="mt-2 text-xs text-muted-foreground">Exited and disabled accounts cannot sign in and free up a seat.</p>

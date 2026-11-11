@@ -15,6 +15,7 @@ import { usePeople } from "@/hooks/use-people";
 import type { PerformanceReview } from "@/core/domain/types";
 import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 function Stars({ value, onChange }: { value?: number; onChange?: (n: number) => void }) {
@@ -29,8 +30,21 @@ function Stars({ value, onChange }: { value?: number; onChange?: (n: number) => 
   );
 }
 
+/** Moves locally while dragging and saves once, when released. */
+function ProgressSlider({ value, onCommit }: { value: number; onCommit: (n: number) => void }) {
+  const [draft, setDraft] = React.useState<number>();
+  const commit = () => {
+    if (draft !== undefined && draft !== value) onCommit(draft);
+    setDraft(undefined);
+  };
+  return (
+    <input type="range" min={0} max={100} step={5} value={draft ?? value} aria-label="Progress" className="flex-1 accent-[var(--primary)]"
+      onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+  );
+}
+
 export default function PerformancePage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<"goals" | "reviews" | "cycles">("goals");
@@ -40,10 +54,18 @@ export default function PerformancePage() {
   const [rv, setRv] = React.useState({ rating: 0, comment: "" });
   const goal = useForm({ userId: "", title: "", description: "", dueDate: shiftDays(today(), 90) });
   const cycle = useForm({ name: "", periodStart: today(), periodEnd: shiftDays(today(), 180) });
-  const { data } = useLiveQuery(() => ({ goals: services.performance.goals(), cycles: services.performance.cycles(), reviews: services.performance.reviews() }), [user?.id]);
+  const { data } = useLiveQuery(async () => {
+    const [goals, cycles, reviews, isApprover] = await Promise.all([
+      api.performance.goals(),
+      api.performance.cycles(),
+      api.performance.reviews(),
+      api.employees.isManagerOfAnyone(),
+    ]);
+    return { goals, cycles, reviews, isApprover, team: isApprover ? await api.employees.team() : [] };
+  }, [user?.id]);
   if (!data || !user) return null;
   const isHr = user.role === "hr_admin";
-  const isApprover = services.employees.isManagerOfAnyone();
+  const isApprover = data.isApprover;
   const cycleName = (id: string) => data.cycles.find((c) => c.id === id)?.name ?? "";
   const cycleStatus = (id: string) => data.cycles.find((c) => c.id === id)?.status;
   const myReviews = data.reviews.filter((r) => r.userId === user.id);
@@ -61,8 +83,8 @@ export default function PerformancePage() {
         <span className="w-10 text-right text-sm font-medium">{g.progress}%</span>
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <input type="range" min={0} max={100} step={5} value={g.progress} aria-label="Progress" className="flex-1 accent-[var(--primary)]" onChange={(e) => run(() => services.performance.setProgress(g.id, Number(e.target.value)))} />
-        <ConfirmButton variant="ghost" size="icon" aria-label="Delete goal" title="Delete goal?" confirmLabel="Delete" onConfirm={() => run(() => services.performance.removeGoal(g.id), "Goal deleted")}><Trash2 /></ConfirmButton>
+        <ProgressSlider value={g.progress} onCommit={(n) => run(() => api.performance.setProgress(g.id, n))} />
+        <ConfirmButton variant="ghost" size="icon" aria-label="Delete goal" title="Delete goal?" confirmLabel="Delete" onConfirm={() => run(() => api.performance.removeGoal(g.id), "Goal deleted")}><Trash2 /></ConfirmButton>
       </div>
     </Card>
   );
@@ -151,9 +173,9 @@ export default function PerformancePage() {
                 </div>
                 {rs.length > 0 && <div className="mt-3"><div className="mb-1 flex justify-between text-xs"><span>{done} of {rs.length} complete</span></div><Progress value={(done / rs.length) * 100} /></div>}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {c.status === "draft" && <><Button size="sm" onClick={() => run(() => services.performance.startCycle(c.id), "Cycle started")}>Start cycle</Button><Button size="sm" variant="ghost" onClick={() => run(() => services.performance.removeCycle(c.id), "Deleted")}>Delete</Button></>}
-                  {c.status === "active" && <ConfirmButton size="sm" variant="outline" title="Close the cycle?" description="No more reviews can be submitted." confirmLabel="Close" onConfirm={() => run(() => services.performance.closeCycle(c.id), "Cycle closed")}>Close cycle</ConfirmButton>}
-                  {c.status === "closed" && <ConfirmButton size="sm" title="Publish results?" description="Completed reviews become visible to employees and are locked." confirmLabel="Publish" onConfirm={() => run(() => services.performance.publishCycle(c.id), "Results published")}>Publish & lock</ConfirmButton>}
+                  {c.status === "draft" && <><Button size="sm" onClick={() => run(() => api.performance.startCycle(c.id), "Cycle started")}>Start cycle</Button><Button size="sm" variant="ghost" onClick={() => run(() => api.performance.removeCycle(c.id), "Deleted")}>Delete</Button></>}
+                  {c.status === "active" && <ConfirmButton size="sm" variant="outline" title="Close the cycle?" description="No more reviews can be submitted." confirmLabel="Close" onConfirm={() => run(() => api.performance.closeCycle(c.id), "Cycle closed")}>Close cycle</ConfirmButton>}
+                  {c.status === "closed" && <ConfirmButton size="sm" title="Publish results?" description="Completed reviews become visible to employees and are locked." confirmLabel="Publish" onConfirm={() => run(() => api.performance.publishCycle(c.id), "Results published")}>Publish & lock</ConfirmButton>}
                   {c.status === "published" && <Badge tone="violet">Locked</Badge>}
                 </div>
               </Card>
@@ -163,9 +185,9 @@ export default function PerformancePage() {
       )}
 
       <Dialog open={goalOpen} onClose={() => setGoalOpen(false)} title="New goal"
-        footer={<><Button variant="outline" onClick={() => setGoalOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.performance.saveGoal(goal.values), "Goal created")) setGoalOpen(false); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setGoalOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.performance.saveGoal(goal.values), "Goal created")) setGoalOpen(false); }}>Save</Button></>}>
         <div className="grid gap-4">
-          {isApprover && <Field label="For"><Select {...goal.bind("userId")}><option value={user.id}>Myself</option>{services.employees.team().map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
+          {isApprover && <Field label="For"><Select {...goal.bind("userId")}><option value={user.id}>Myself</option>{data.team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
           <Field label="Goal"><Input {...goal.bind("title")} /></Field>
           <Field label="Description"><Textarea {...goal.bind("description")} /></Field>
           <Field label="Due date"><Input type="date" {...goal.bind("dueDate")} /></Field>
@@ -173,7 +195,7 @@ export default function PerformancePage() {
       </Dialog>
 
       <Dialog open={cycleOpen} onClose={() => setCycleOpen(false)} title="New review cycle"
-        footer={<><Button variant="outline" onClick={() => setCycleOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.performance.createCycle(cycle.values), "Cycle created")) { setCycleOpen(false); setTab("cycles"); } }}>Create</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setCycleOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.performance.createCycle(cycle.values), "Cycle created")) { setCycleOpen(false); setTab("cycles"); } }}>Create</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" className="sm:col-span-2"><Input placeholder="Annual Review 2027" {...cycle.bind("name")} /></Field>
           <Field label="Period start"><Input type="date" {...cycle.bind("periodStart")} /></Field>
@@ -182,9 +204,9 @@ export default function PerformancePage() {
       </Dialog>
 
       <Dialog open={!!reviewing} onClose={() => setReviewing(undefined)} title={reviewing?.as === "self" ? "Self review" : `Review ${people.name(reviewing?.r.userId)}`}
-        footer={<><Button variant="outline" onClick={() => setReviewing(undefined)}>Cancel</Button><Button onClick={() => {
+        footer={<><Button variant="outline" onClick={() => setReviewing(undefined)}>Cancel</Button><Button onClick={async () => {
           if (!reviewing) return;
-          const ok = reviewing.as === "self" ? run(() => services.performance.submitSelf(reviewing.r.id, rv), "Self review submitted") : run(() => services.performance.submitManager(reviewing.r.id, rv), "Review submitted");
+          const ok = reviewing.as === "self" ? await run(() => api.performance.submitSelf(reviewing.r.id, rv), "Self review submitted") : await run(() => api.performance.submitManager(reviewing.r.id, rv), "Review submitted");
           if (ok) setReviewing(undefined);
         }}>Submit</Button></>}>
         <div className="space-y-4">

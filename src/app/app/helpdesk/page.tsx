@@ -14,10 +14,11 @@ import { usePeople } from "@/hooks/use-people";
 import type { Ticket } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
 import { humanize } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function HelpdeskPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [filter, setFilter] = React.useState<"open" | "all">("open");
@@ -25,9 +26,13 @@ export default function HelpdeskPage() {
   const [raising, setRaising] = React.useState(false);
   const [v, setV] = React.useState({ category: "hr" as Ticket["category"], subject: "", description: "", priority: "medium" as Ticket["priority"] });
   const [comment, setComment] = React.useState("");
-  const { data } = useLiveQuery(() => services.helpdesk.tickets(), [user?.id]);
-  if (!data || !user) return null;
-  const isAgent = services.helpdesk.canManage();
+  const { data: result } = useLiveQuery(async () => {
+    const [tickets, isAgent] = await Promise.all([api.helpdesk.tickets(), api.helpdesk.canManage()]);
+    return { tickets, isAgent };
+  }, [user?.id]);
+  if (!result || !user) return null;
+  const data = result.tickets;
+  const isAgent = result.isAgent;
   const list = data.filter((t) => filter === "all" || t.status === "open" || t.status === "in_progress");
   const t = data.find((x) => x.id === selected);
   const agents = people.active.filter((p) => p.role === "hr_admin" || p.role === "finance");
@@ -61,15 +66,15 @@ export default function HelpdeskPage() {
             <div className="flex flex-wrap gap-2">
               {isAgent ? (
                 <>
-                  <Select className="h-9 w-auto" value={t.status} aria-label="Status" onChange={(e) => run(() => services.helpdesk.update(t.id, { status: e.target.value as Ticket["status"] }), "Updated")}>{["open", "in_progress", "resolved", "closed"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select>
-                  <Select className="h-9 w-auto" value={t.priority} aria-label="Priority" onChange={(e) => run(() => services.helpdesk.update(t.id, { priority: e.target.value as Ticket["priority"] }), "Updated")}>{["low", "medium", "high", "urgent"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select>
-                  <Select className="h-9 w-auto" value={t.assigneeId ?? ""} aria-label="Assignee" onChange={(e) => run(() => services.helpdesk.update(t.id, { assigneeId: e.target.value }), "Assigned")}><option value="">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
+                  <Select className="h-9 w-auto" value={t.status} aria-label="Status" onChange={(e) => run(() => api.helpdesk.update(t.id, { status: e.target.value as Ticket["status"] }), "Updated")}>{["open", "in_progress", "resolved", "closed"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select>
+                  <Select className="h-9 w-auto" value={t.priority} aria-label="Priority" onChange={(e) => run(() => api.helpdesk.update(t.id, { priority: e.target.value as Ticket["priority"] }), "Updated")}>{["low", "medium", "high", "urgent"].map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select>
+                  <Select className="h-9 w-auto" value={t.assigneeId ?? ""} aria-label="Assignee" onChange={(e) => run(() => api.helpdesk.update(t.id, { assigneeId: e.target.value }), "Assigned")}><option value="">Unassigned</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
                 </>
               ) : (
                 <>
                   <StatusBadge status={t.status} />
-                  {t.status !== "closed" ? <Button size="sm" variant="outline" onClick={() => run(() => services.helpdesk.update(t.id, { status: "closed" }), "Ticket closed")}>Close ticket</Button>
-                    : <Button size="sm" variant="outline" onClick={() => run(() => services.helpdesk.update(t.id, { status: "open" }), "Reopened")}>Reopen</Button>}
+                  {t.status !== "closed" ? <Button size="sm" variant="outline" onClick={() => run(() => api.helpdesk.update(t.id, { status: "closed" }), "Ticket closed")}>Close ticket</Button>
+                    : <Button size="sm" variant="outline" onClick={() => run(() => api.helpdesk.update(t.id, { status: "open" }), "Reopened")}>Reopen</Button>}
                 </>
               )}
             </div>
@@ -83,7 +88,7 @@ export default function HelpdeskPage() {
               ))}
             </ul>
             {t.status !== "closed" && (
-              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (run(() => services.helpdesk.comment(t.id, comment))) setComment(""); }}>
+              <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.helpdesk.comment(t.id, comment))) setComment(""); }}>
                 <Input placeholder="Write a reply…" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Reply" />
                 <Button type="submit" size="icon" aria-label="Send"><Send /></Button>
               </form>
@@ -93,7 +98,7 @@ export default function HelpdeskPage() {
       </Dialog>
 
       <Dialog open={raising} onClose={() => setRaising(false)} title="Raise a ticket"
-        footer={<><Button variant="outline" onClick={() => setRaising(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.helpdesk.raise(v), "Ticket raised")) setRaising(false); }}>Submit</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setRaising(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.helpdesk.raise(v), "Ticket raised")) setRaising(false); }}>Submit</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Category"><Select value={v.category} onChange={(e) => setV({ ...v, category: e.target.value as Ticket["category"] })}>{["hr", "it", "payroll", "facilities", "other"].map((c) => <option key={c} value={c}>{c === "hr" || c === "it" ? c.toUpperCase() : humanize(c)}</option>)}</Select></Field>
           <Field label="Priority"><Select value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value as Ticket["priority"] })}>{["low", "medium", "high", "urgent"].map((c) => <option key={c} value={c}>{humanize(c)}</option>)}</Select></Field>

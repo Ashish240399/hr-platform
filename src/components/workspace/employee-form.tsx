@@ -8,6 +8,7 @@ import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { EmployeeInput, SafeUser } from "@/core/services/people";
+import { api } from "@/lib/api/client";
 import { ROLE_LABELS } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 
@@ -33,21 +34,24 @@ export function EmployeeDialog({
   employee?: SafeUser;
   onCreated?: (password: string, email: string) => void;
 }) {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [v, setV] = React.useState<Values>(() => FROM(employee));
-  const org = useLiveQuery(() => ({
-    departments: services.organization.departments(),
-    designations: services.organization.designations(),
-    locations: services.organization.locations(),
-  })).data;
+  const org = useLiveQuery(async () => {
+    const [departments, designations, locations] = await Promise.all([
+      api.organization.departments(),
+      api.organization.designations(),
+      api.organization.locations(),
+    ]);
+    return { departments, designations, locations };
+  }).data;
   const isHr = user?.role === "hr_admin";
   const bind = (k: string) => ({ value: v[k] ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value }) });
 
-  const save = () => {
+  const save = async () => {
     if (!isHr && employee) {
-      const r = run(() => services.employees.update(employee.id, { phone: v.phone, emergencyContact: v.emergencyContact, dateOfBirth: v.dateOfBirth, gender: v.gender as SafeUser["gender"] }), "Profile updated");
+      const r = await run(() => api.employees.update(employee.id, { phone: v.phone, emergencyContact: v.emergencyContact, dateOfBirth: v.dateOfBirth, gender: v.gender as SafeUser["gender"] }), "Profile updated");
       if (r) onClose();
       return;
     }
@@ -56,9 +60,9 @@ export function EmployeeDialog({
       annualCtc: v.annualCtc ? Number(v.annualCtc) : undefined,
     } as unknown as EmployeeInput;
     if (employee) {
-      if (run(() => services.employees.update(employee.id, input), "Employee updated")) onClose();
+      if (await run(() => api.employees.update(employee.id, input), "Employee updated")) onClose();
     } else {
-      const r = run(() => services.employees.create(input), "Employee added");
+      const r = await run(() => api.employees.create(input), "Employee added");
       if (r) {
         onClose();
         onCreated?.(r.temporaryPassword, r.user.email);

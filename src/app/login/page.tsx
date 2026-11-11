@@ -9,28 +9,33 @@ import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form";
 import { BRAND } from "@/config/brand";
 import { DEMO_PASSWORD, DEMO_PERSONAS } from "@/core/seed/seed";
+import { api, apiClient } from "@/lib/api/client";
 import { errorMessage } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { useToast } from "@/providers/toast";
 
 export default function LoginPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (user) router.replace(user.role === "super_admin" ? "/platform" : "/app");
   }, [user, router]);
 
-  const signIn = (e: string, p: string) => {
+  const signIn = async (e: string, p: string) => {
     setError("");
+    setBusy(true);
     try {
-      services.auth.login(e, p);
+      await api.auth.login(e, p);
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -54,18 +59,19 @@ export default function LoginPage() {
             <Field label="Email"><Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
             <Field label="Password"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
             {error && <p className="text-sm text-danger" role="alert">{error}</p>}
-            <Button type="submit" className="w-full">Sign in</Button>
+            <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           </form>
         </Card>
       </div>
       <div>
         <h2 className="text-sm font-semibold">Quick demo personas</h2>
-        <p className="mb-3 text-sm text-muted-foreground">Password for all: <code className="rounded bg-muted px-1">{DEMO_PASSWORD}</code>. Data lives in this browser only.</p>
+        <p className="mb-3 text-sm text-muted-foreground">Password for all: <code className="rounded bg-muted px-1">{DEMO_PASSWORD}</code>. Data is stored on the server.</p>
         <div className="grid gap-2">
           {DEMO_PERSONAS.map((p) => (
             <button
               key={p.email}
               onClick={() => signIn(p.email, DEMO_PASSWORD)}
+              disabled={busy}
               className="rounded-xl border bg-card px-4 py-3 text-left transition hover:border-primary hover:bg-accent/40"
             >
               <span className="block text-sm font-medium">{p.label}</span>
@@ -77,9 +83,13 @@ export default function LoginPage() {
           variant="ghost"
           size="sm"
           className="mt-3"
-          onClick={() => {
-            services.reset();
-            toast("success", "Demo data has been reset");
+          onClick={async () => {
+            try {
+              await apiClient.resetDemo();
+              toast("success", "Demo data has been reset");
+            } catch (err) {
+              toast("error", errorMessage(err));
+            }
           }}
         >
           <RotateCcw /> Reset demo data

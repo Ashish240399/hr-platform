@@ -12,15 +12,14 @@ import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import type { Plan } from "@/core/domain/types";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog, type ModuleCategory } from "@/core/modules/catalog";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function PlansPage() {
-  const services = useServices();
   const run = useAction();
-  const { data } = useLiveQuery(() => ({
-    plans: services.platform.plans(),
-    usage: Object.fromEntries(services.platform.companies().map((c) => [c.id, c.planId])),
-  }));
+  const { data } = useLiveQuery(async () => {
+    const [plans, companies] = await Promise.all([api.platform.plans(), api.platform.companies()]);
+    return { plans, usage: Object.fromEntries(companies.map((c) => [c.id, c.planId])) };
+  });
   const [editing, setEditing] = React.useState<Plan | "new">();
   if (!data) return null;
   const { plans } = data;
@@ -43,7 +42,7 @@ export default function PlansPage() {
               </div>
               <div className="flex gap-1">
                 <Button variant="ghost" size="icon" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}><Pencil /></Button>
-                <ConfirmButton variant="ghost" size="icon" aria-label={`Archive ${p.name}`} title={`Archive ${p.name}?`} confirmLabel="Archive" onConfirm={() => run(() => services.platform.archivePlan(p.id), "Plan archived")}>
+                <ConfirmButton variant="ghost" size="icon" aria-label={`Archive ${p.name}`} title={`Archive ${p.name}?`} confirmLabel="Archive" onConfirm={() => run(() => api.platform.archivePlan(p.id), "Plan archived")}>
                   <Archive />
                 </ConfirmButton>
               </div>
@@ -82,7 +81,7 @@ export default function PlansPage() {
                           {m.core ? (
                             <Check className="mx-auto size-4 text-success" aria-label="Always included" />
                           ) : (
-                            <span className="inline-flex"><Switch label={`${m.name} in ${p.name}`} checked={p.modules.includes(m.id)} onChange={(v) => run(() => services.platform.setPlanModule(p.id, m.id, v), `${m.name} ${v ? "added to" : "removed from"} ${p.name}`)} /></span>
+                            <span className="inline-flex"><Switch label={`${m.name} in ${p.name}`} checked={p.modules.includes(m.id)} onChange={(v) => run(() => api.platform.setPlanModule(p.id, m.id, v), `${m.name} ${v ? "added to" : "removed from"} ${p.name}`)} /></span>
                           )}
                         </td>
                       ))}
@@ -100,7 +99,6 @@ export default function PlansPage() {
 }
 
 function PlanDialog({ plan, onClose }: { plan?: Plan | "new"; onClose: () => void }) {
-  const services = useServices();
   const run = useAction();
   const isNew = plan === "new";
   const form = useForm({ name: "", description: "", price: "0", seats: "100" });
@@ -109,11 +107,11 @@ function PlanDialog({ plan, onClose }: { plan?: Plan | "new"; onClose: () => voi
     else form.reset({ name: "", description: "", price: "149", seats: "200" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan]);
-  const save = () => {
+  const save = async () => {
     const input = { name: form.values.name, description: form.values.description, pricePerEmployee: Number(form.values.price), seatLimit: Number(form.values.seats) };
     const r = isNew
-      ? run(() => services.platform.createPlan({ ...input, modules: ModuleCatalog.resolve([]) }), "Plan created")
-      : run(() => services.platform.updatePlan((plan as Plan).id, input), "Plan saved");
+      ? await run(() => api.platform.createPlan({ ...input, modules: ModuleCatalog.resolve([]) }), "Plan created")
+      : await run(() => api.platform.updatePlan((plan as Plan).id, input), "Plan saved");
     if (r) onClose();
   };
   return (

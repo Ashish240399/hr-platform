@@ -71,4 +71,18 @@ export class AuthService {
     this.ctx.repo("users").update(actor.id, { password: next, mustChangePassword: false });
     this.ctx.emit("users", "update", actor.id);
   }
+
+  /**
+   * Replaces a temporary password right after first sign-in. Only allowed
+   * while the account is flagged `mustChangePassword`; the caller already
+   * proved the temporary password by signing in with it.
+   */
+  setInitialPassword(next: string) {
+    const actor = this.ctx.requireActor();
+    if (this.ctx.session()?.impersonatorId) throw forbidden("Not available during support access");
+    if (!actor.mustChangePassword) throw forbidden("Use change password with your current password");
+    if (next.length < 8) throw validation("Password must be at least 8 characters");
+    this.ctx.repo("users").update(actor.id, { password: next, mustChangePassword: false });
+    this.ctx.emit("users", "update", actor.id);
+  }
 }

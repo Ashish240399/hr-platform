@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Building2, LayoutDashboard, Layers, LogOut, Puzzle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/config/brand";
+import { api } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { ThemeToggle } from "./theme-toggle";
@@ -18,7 +19,7 @@ const NAV = [
 ];
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
-  const { user, services } = useApp();
+  const { user } = useApp();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -47,7 +48,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           <div className="flex-1" />
           <span className="hidden text-sm text-muted-foreground sm:inline">{user.name}</span>
           <ThemeToggle />
-          <Button variant="ghost" size="icon" aria-label="Sign out" onClick={() => { services.auth.logout(); router.push("/login"); }}>
+          <Button variant="ghost" size="icon" aria-label="Sign out" onClick={async () => { await api.auth.logout().catch(() => undefined); router.push("/login"); }}>
             <LogOut />
           </Button>
         </div>

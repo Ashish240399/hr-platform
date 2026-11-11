@@ -146,6 +146,7 @@ export function ConfirmButton({
 }) {
   const [open, setOpen] = React.useState(false);
   const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
   return (
     <>
       <Button {...props} onClick={() => setOpen(true)}>{children}</Button>
@@ -159,12 +160,18 @@ export function ConfirmButton({
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button
               variant={props.variant === "danger" ? "danger" : "primary"}
-              disabled={requireReason && reason.trim().length < 5}
-              onClick={() => {
-                const r = onConfirm(reason);
-                if (r !== undefined) {
-                  setOpen(false);
-                  setReason("");
+              disabled={busy || (requireReason && reason.trim().length < 5)}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  // Stays open when the action reports failure (resolves to undefined).
+                  const r = await onConfirm(reason);
+                  if (r !== undefined) {
+                    setOpen(false);
+                    setReason("");
+                  }
+                } finally {
+                  setBusy(false);
                 }
               }}
             >

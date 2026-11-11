@@ -14,13 +14,12 @@ import { usePeople } from "@/hooks/use-people";
 import type { Candidate, CandidateStage, JobOpening } from "@/core/domain/types";
 import { CANDIDATE_STAGES } from "@/core/services/talent";
 import { shiftDays, today } from "@/core/infrastructure/dates";
+import { api } from "@/lib/api/client";
 import { cn, humanize, money } from "@/lib/utils";
-import { useApp } from "@/providers/app-provider";
 
 type JobForm = { title: string; departmentId: string; locationId: string; hiringManagerId: string; employmentType: JobOpening["employmentType"]; openings: number; status: JobOpening["status"]; description: string };
 
 export default function RecruitmentPage() {
-  const { services } = useApp();
   const people = usePeople();
   const run = useAction();
   const [jobId, setJobId] = React.useState<string>();
@@ -30,14 +29,18 @@ export default function RecruitmentPage() {
   const [nc, setNc] = React.useState({ name: "", email: "", phone: "", source: "careers_page" as Candidate["source"], expectedCtc: "" });
   const [hire, setHire] = React.useState({ joiningDate: shiftDays(today(), 15), annualCtc: "" });
   const [hired, setHired] = React.useState<{ password: string; email: string }>();
-  const canManage = services.recruitment.canManage();
-  const { data } = useLiveQuery(() => ({
-    jobs: services.recruitment.jobs(),
-    candidates: services.recruitment.candidates(),
-    departments: services.organization.departments(),
-    locations: services.organization.locations(),
-  }));
+  const { data } = useLiveQuery(async () => {
+    const [canManage, jobs, candidates, departments, locations] = await Promise.all([
+      api.recruitment.canManage(),
+      api.recruitment.jobs(),
+      api.recruitment.candidates(),
+      api.organization.departments(),
+      api.organization.locations(),
+    ]);
+    return { canManage, jobs, candidates, departments, locations };
+  });
   if (!data) return null;
+  const canManage = data.canManage;
   const current = data.jobs.find((j) => j.id === jobId) ?? data.jobs[0];
   const candidates = data.candidates.filter((c) => c.jobId === current?.id);
   const liveCand = cand && data.candidates.find((c) => c.id === cand.id);
@@ -99,16 +102,16 @@ export default function RecruitmentPage() {
             <div className="flex flex-wrap items-center gap-2"><StatusBadge status={liveCand.stage} /><Badge>{humanize(liveCand.source)}</Badge>{liveCand.expectedCtc && <Badge>Expects {money(liveCand.expectedCtc)}</Badge>}</div>
             {canManage && liveCand.stage !== "hired" && (
               <Field label="Stage">
-                <Select value={liveCand.stage} onChange={(e) => run(() => services.recruitment.moveCandidate(liveCand.id, e.target.value as CandidateStage), "Stage updated")}>
+                <Select value={liveCand.stage} onChange={(e) => run(() => api.recruitment.moveCandidate(liveCand.id, e.target.value as CandidateStage), "Stage updated")}>
                   {CANDIDATE_STAGES.filter((s) => s !== "hired").map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
                 </Select>
               </Field>
             )}
             <div>
               <p className="mb-1 text-sm font-medium">Rating</p>
-              <div className="flex gap-0.5">{[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} star`} onClick={() => run(() => services.recruitment.updateCandidate(liveCand.id, { rating: n }))}><Star className={cn("size-5", liveCand.rating && n <= liveCand.rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} /></button>)}</div>
+              <div className="flex gap-0.5">{[1, 2, 3, 4, 5].map((n) => <button key={n} aria-label={`${n} star`} onClick={() => run(() => api.recruitment.updateCandidate(liveCand.id, { rating: n }))}><Star className={cn("size-5", liveCand.rating && n <= liveCand.rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} /></button>)}</div>
             </div>
-            <Field label="Notes"><Textarea defaultValue={liveCand.notes} key={liveCand.id} onBlur={(e) => e.target.value !== (liveCand.notes ?? "") && run(() => services.recruitment.updateCandidate(liveCand.id, { notes: e.target.value }), "Notes saved")} /></Field>
+            <Field label="Notes"><Textarea defaultValue={liveCand.notes} key={liveCand.id} onBlur={(e) => e.target.value !== (liveCand.notes ?? "") && run(() => api.recruitment.updateCandidate(liveCand.id, { notes: e.target.value }), "Notes saved")} /></Field>
             {canManage && liveCand.stage === "offer" && (
               <div className="rounded-lg border p-3">
                 <p className="mb-2 flex items-center gap-2 text-sm font-medium"><UserCheck className="size-4" /> Convert to employee</p>
@@ -116,8 +119,8 @@ export default function RecruitmentPage() {
                   <Field label="Joining date"><Input type="date" value={hire.joiningDate} onChange={(e) => setHire({ ...hire, joiningDate: e.target.value })} /></Field>
                   <Field label="Annual CTC (₹)"><Input type="number" value={hire.annualCtc} onChange={(e) => setHire({ ...hire, annualCtc: e.target.value })} /></Field>
                 </div>
-                <Button className="mt-3" variant="success" onClick={() => {
-                  const r = run(() => services.recruitment.hire(liveCand.id, { joiningDate: hire.joiningDate, annualCtc: hire.annualCtc ? Number(hire.annualCtc) : undefined }), "Hired! Employee account created");
+                <Button className="mt-3" variant="success" onClick={async () => {
+                  const r = await run(() => api.recruitment.hire(liveCand.id, { joiningDate: hire.joiningDate, annualCtc: hire.annualCtc ? Number(hire.annualCtc) : undefined }), "Hired! Employee account created");
                   if (r) { setCand(undefined); setHired({ password: r.temporaryPassword, email: liveCand.email }); }
                 }}>Hire</Button>
               </div>
@@ -127,7 +130,7 @@ export default function RecruitmentPage() {
       </Dialog>
 
       <Dialog open={adding} onClose={() => setAdding(false)} title={`Add candidate — ${current?.title ?? ""}`}
-        footer={<><Button variant="outline" onClick={() => setAdding(false)}>Cancel</Button><Button onClick={() => { if (current && run(() => services.recruitment.addCandidate({ ...nc, jobId: current.id, expectedCtc: nc.expectedCtc ? Number(nc.expectedCtc) : undefined }), "Candidate added")) setAdding(false); }}>Add</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setAdding(false)}>Cancel</Button><Button onClick={async () => { if (current && await run(() => api.recruitment.addCandidate({ ...nc, jobId: current.id, expectedCtc: nc.expectedCtc ? Number(nc.expectedCtc) : undefined }), "Candidate added")) setAdding(false); }}>Add</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><Input value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
           <Field label="Email"><Input type="email" value={nc.email} onChange={(e) => setNc({ ...nc, email: e.target.value })} /></Field>
@@ -138,7 +141,7 @@ export default function RecruitmentPage() {
       </Dialog>
 
       <Dialog open={!!job} onClose={() => setJob(undefined)} wide title={job?.id ? "Edit opening" : "New opening"}
-        footer={<><Button variant="outline" onClick={() => setJob(undefined)}>Cancel</Button><Button onClick={() => { if (job) { const r = run(() => services.recruitment.saveJob(job.v, job.id), "Opening saved"); if (r) { setJob(undefined); setJobId(r.id); } } }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setJob(undefined)}>Cancel</Button><Button onClick={async () => { if (job) { const r = await run(() => api.recruitment.saveJob(job.v, job.id), "Opening saved"); if (r) { setJob(undefined); setJobId(r.id); } } }}>Save</Button></>}>
         {job && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Title" className="sm:col-span-2"><Input value={job.v.title} onChange={(e) => setJob({ ...job, v: { ...job.v, title: e.target.value } })} /></Field>

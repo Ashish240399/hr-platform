@@ -14,12 +14,15 @@ import { usePeople } from "@/hooks/use-people";
 import type { Payslip } from "@/core/domain/types";
 import { formatMonth, today } from "@/core/infrastructure/dates";
 import { money } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function PayrollPage() {
-  const { services, user } = useApp();
-  const canManage = services.payroll.canManage();
-  const [tab, setTab] = React.useState<"runs" | "mine">(canManage ? "runs" : "mine");
+  const { user } = useApp();
+  const { data: canManage } = useLiveQuery(() => api.payroll.canManage(), [user?.id]);
+  const [picked, setTab] = React.useState<"runs" | "mine">();
+  if (canManage === undefined) return null;
+  const tab = picked ?? (canManage ? "runs" : "mine");
   return (
     <>
       <PageHeader title="Payroll" description="Salaries are calculated from CTC, loss-of-pay leave and statutory deductions." />
@@ -30,9 +33,11 @@ export default function PayrollPage() {
 }
 
 function MyPay() {
-  const { services } = useApp();
   const [slip, setSlip] = React.useState<Payslip>();
-  const { data } = useLiveQuery(() => ({ structure: services.payroll.structure(), slips: services.payroll.myPayslips() }));
+  const { data } = useLiveQuery(async () => {
+    const [structure, slips] = await Promise.all([api.payroll.structure(), api.payroll.myPayslips()]);
+    return { structure, slips };
+  });
   if (!data) return null;
   return (
     <div className="grid gap-5 lg:grid-cols-3">
@@ -88,16 +93,16 @@ function PayslipDialog({ slip, onClose }: { slip?: Payslip; onClose: () => void 
 }
 
 function Runs() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [month, setMonth] = React.useState(today().slice(0, 7));
   const [selected, setSelected] = React.useState<string>();
   const [slip, setSlip] = React.useState<Payslip>();
-  const { data } = useLiveQuery(() => {
-    const runs = services.payroll.runs();
+  const { data } = useLiveQuery(async () => {
+    const runs = await api.payroll.runs();
     const current = runs.find((r) => r.id === selected) ?? runs[0];
-    return { runs, current, slips: current ? services.payroll.runPayslips(current.id) : [] };
+    return { runs, current, slips: current ? await api.payroll.runPayslips(current.id) : [] };
   }, [selected]);
   if (!data) return null;
   const r = data.current;
@@ -107,7 +112,7 @@ function Runs() {
       <Section title="New payroll run">
         <div className="flex flex-wrap items-end gap-2 p-4">
           <Input type="month" className="w-auto" max={today().slice(0, 7)} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month" />
-          <Button onClick={() => { const created = run(() => services.payroll.createRun(month), "Payroll processed"); if (created) setSelected(created.id); }}><Play /> Run payroll</Button>
+          <Button onClick={async () => { const created = await run(() => api.payroll.createRun(month), "Payroll processed"); if (created) setSelected(created.id); }}><Play /> Run payroll</Button>
           <p className="text-xs text-muted-foreground">Calculates payslips for every active employee with a CTC, deducting unpaid leave as loss of pay.</p>
         </div>
       </Section>
@@ -133,11 +138,11 @@ function Runs() {
                 <StatCard label="Net payout" value={money(r.totalNet)} />
               </div>
               <div className="flex flex-wrap gap-2">
-                {(r.status === "draft" || r.status === "processed") && <Button variant="outline" onClick={() => run(() => services.payroll.process(r.id), "Recalculated")}><RefreshCw /> Recalculate</Button>}
-                {r.status === "processed" && <ConfirmButton title={`Lock ${formatMonth(r.month)} payroll?`} description="Payslips are published to employees and can no longer change." confirmLabel="Lock & publish" onConfirm={() => run(() => services.payroll.lock(r.id), "Payroll locked and published")}><Lock /> Lock & publish</ConfirmButton>}
-                {r.status === "locked" && <Button variant="success" onClick={() => run(() => services.payroll.markPaid(r.id), "Marked as paid")}>Mark as paid</Button>}
-                {r.status === "locked" && user?.role === "hr_admin" && <ConfirmButton variant="outline" requireReason title="Unlock payroll" description="Unlocking lets you recalculate. The reason is recorded in the audit log." confirmLabel="Unlock" onConfirm={(reason) => run(() => services.payroll.unlock(r.id, reason), "Payroll unlocked")}><Unlock /> Unlock</ConfirmButton>}
-                {(r.status === "draft" || r.status === "processed") && <ConfirmButton variant="ghost" title="Delete this run?" confirmLabel="Delete" onConfirm={() => { const ok = run(() => services.payroll.removeRun(r.id), "Run deleted"); if (ok) setSelected(undefined); return ok; }}><Trash2 /> Delete</ConfirmButton>}
+                {(r.status === "draft" || r.status === "processed") && <Button variant="outline" onClick={() => run(() => api.payroll.process(r.id), "Recalculated")}><RefreshCw /> Recalculate</Button>}
+                {r.status === "processed" && <ConfirmButton title={`Lock ${formatMonth(r.month)} payroll?`} description="Payslips are published to employees and can no longer change." confirmLabel="Lock & publish" onConfirm={() => run(() => api.payroll.lock(r.id), "Payroll locked and published")}><Lock /> Lock & publish</ConfirmButton>}
+                {r.status === "locked" && <Button variant="success" onClick={() => run(() => api.payroll.markPaid(r.id), "Marked as paid")}>Mark as paid</Button>}
+                {r.status === "locked" && user?.role === "hr_admin" && <ConfirmButton variant="outline" requireReason title="Unlock payroll" description="Unlocking lets you recalculate. The reason is recorded in the audit log." confirmLabel="Unlock" onConfirm={(reason) => run(() => api.payroll.unlock(r.id, reason), "Payroll unlocked")}><Unlock /> Unlock</ConfirmButton>}
+                {(r.status === "draft" || r.status === "processed") && <ConfirmButton variant="ghost" title="Delete this run?" confirmLabel="Delete" onConfirm={async () => { const ok = await run(() => api.payroll.removeRun(r.id), "Run deleted"); if (ok) setSelected(undefined); return ok; }}><Trash2 /> Delete</ConfirmButton>}
               </div>
               <Section title={`Payslips — ${formatMonth(r.month)}`}>
                 <Table head={["Employee", "Days", "LOP", "Gross", "Deductions", "Net", ""]}>

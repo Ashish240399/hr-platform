@@ -8,11 +8,10 @@ import { Table, Td } from "@/components/ui/misc";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { ModuleCatalog } from "@/core/modules/catalog";
 import { money } from "@/lib/utils";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function PlatformOverview() {
-  const services = useServices();
-  const { data } = useLiveQuery(() => services.platform.overview());
+  const { data } = useLiveQuery(() => api.platform.overview());
   if (!data) return null;
   return (
     <>

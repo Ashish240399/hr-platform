@@ -1,5 +1,6 @@
 import { EventBus } from "./infrastructure/event-bus";
 import { BrowserLocalStorage, InMemoryStore, type KeyValueStore } from "./infrastructure/kv-store";
+import { KeyValueSessionStore, type SessionStore } from "./infrastructure/session-store";
 import { KeyValueRepositoryFactory } from "./repositories/key-value-repository";
 import { AnalyticsService } from "./services/analytics";
 import { AuthService } from "./services/auth";
@@ -14,12 +15,26 @@ import { ensureSeeded } from "./seed/seed";
 
 export type Driver = "local" | "memory";
 
-/** Composition root: the only place that decides which storage driver is used. */
-export function createContainer(driver: Driver = "memory", store?: KeyValueStore) {
-  const kv = store ?? (driver === "local" ? new BrowserLocalStorage("peoplix") : new InMemoryStore());
+export interface ContainerOptions {
+  /** Backing key-value store. Defaults to one chosen by `driver`. */
+  store?: KeyValueStore;
+  /** Where the caller's session lives. Defaults to the key-value store. */
+  session?: SessionStore;
+}
+
+/**
+ * Composition root: the only place that wires storage, session and services.
+ * The API server builds one per request over a unit-of-work store; tests use
+ * the in-memory driver.
+ */
+export function createContainer(driver: Driver = "memory", storeOrOptions?: KeyValueStore | ContainerOptions) {
+  const options: ContainerOptions =
+    storeOrOptions && "get" in storeOrOptions ? { store: storeOrOptions } : (storeOrOptions ?? {});
+  const kv = options.store ?? (driver === "local" ? new BrowserLocalStorage("peoplix") : new InMemoryStore());
+  const sessions = options.session ?? new KeyValueSessionStore(kv);
   const repos = new KeyValueRepositoryFactory(kv);
   const bus = new EventBus();
-  const ctx = new ServiceContext(repos, bus, kv);
+  const ctx = new ServiceContext(repos, bus, sessions);
   ensureSeeded(repos, kv);
 
   return {
@@ -47,9 +62,10 @@ export function createContainer(driver: Driver = "memory", store?: KeyValueStore
     assets: new AssetService(ctx),
     analytics: new AnalyticsService(ctx),
     audit: new AuditService(ctx),
-    /** Wipe everything and re-seed the demo data. */
+    /** Wipe all data and re-seed the demo data. */
     reset() {
       for (const key of kv.keys("")) kv.remove(key);
+      sessions.write(null);
       repos.invalidateAll();
       ensureSeeded(repos, kv);
       bus.emit({ collection: "*", type: "reset" });

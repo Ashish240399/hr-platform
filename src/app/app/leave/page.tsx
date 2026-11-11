@@ -15,12 +15,13 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { LeaveType } from "@/core/domain/types";
 import { formatDate, today } from "@/core/infrastructure/dates";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 type Tab = "mine" | "approvals" | "holidays" | "policies";
 
 export default function LeavePage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<Tab>("mine");
@@ -30,20 +31,31 @@ export default function LeavePage() {
   const t = today();
   const apply = useForm({ leaveTypeId: "", from: t, to: t, halfDay: false, reason: "" });
   const isHr = user?.role === "hr_admin";
-  const isApprover = services.employees.isManagerOfAnyone();
+  const { from, to, halfDay } = apply.values;
+  const validRange = !!from && !!to && to >= from;
 
-  const { data } = useLiveQuery(() => ({
-    balances: services.leave.balances(),
-    types: services.leave.types(),
-    requests: services.leave.requests(),
-    holidays: services.leave.holidays(),
-  }), [user?.id]);
+  const { data } = useLiveQuery(async () => {
+    const [balances, types, allTypes, requests, holidays, isApprover] = await Promise.all([
+      api.leave.balances(),
+      api.leave.types(),
+      api.leave.types(true),
+      api.leave.requests(),
+      api.leave.holidays(),
+      api.employees.isManagerOfAnyone(),
+    ]);
+    return { balances, types, allTypes, requests, holidays, isApprover };
+  }, [user?.id]);
+  const { data: requestedDays } = useLiveQuery(
+    async () => (validRange && applying ? api.leave.countDays(from, to, halfDay) : 0),
+    [from, to, halfDay, validRange, applying],
+  );
   if (!data || !user) return null;
-  const typeName = (id: string) => data.types.find((x) => x.id === id) ?? services.leave.types(true).find((x) => x.id === id);
+  const isApprover = data.isApprover;
+  const typeName = (id: string) => data.allTypes.find((x) => x.id === id);
   const mine = data.requests.filter((r) => r.userId === user.id);
   const team = data.requests.filter((r) => r.userId !== user.id);
   const pending = team.filter((r) => r.status === "pending");
-  const days = apply.values.from && apply.values.to && apply.values.to >= apply.values.from ? services.leave.countDays(apply.values.from, apply.values.to, apply.values.halfDay) : 0;
+  const days = requestedDays ?? 0;
 
   const tabs = [
     { id: "mine" as const, label: "My leave" },
@@ -81,7 +93,7 @@ export default function LeavePage() {
                       <Td>{r.days}</Td>
                       <Td className="max-w-48 truncate text-muted-foreground">{r.reason}</Td>
                       <Td><StatusBadge status={r.status} /></Td>
-                      <Td>{(r.status === "pending" || (r.status === "approved" && r.from > t)) && <Button size="sm" variant="ghost" onClick={() => run(() => services.leave.cancel(r.id), "Leave cancelled")}>Cancel</Button>}</Td>
+                      <Td>{(r.status === "pending" || (r.status === "approved" && r.from > t)) && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Leave cancelled")}>Cancel</Button>}</Td>
                     </tr>
                   );
                 })}
@@ -104,8 +116,8 @@ export default function LeavePage() {
                       <p className="text-muted-foreground">{formatDate(r.from)}{r.to !== r.from && ` – ${formatDate(r.to)}`} · {r.reason}</p>
                     </div>
                     {r.status === "pending" ? (
-                      <ApproveButtons onApprove={() => run(() => services.leave.review(r.id, true), "Leave approved")} onReject={() => run(() => services.leave.review(r.id, false), "Leave rejected")} />
-                    ) : <div className="flex items-center gap-2"><StatusBadge status={r.status} />{isHr && r.status === "approved" && <Button size="sm" variant="ghost" onClick={() => run(() => services.leave.cancel(r.id), "Cancelled")}>Cancel</Button>}</div>}
+                      <ApproveButtons onApprove={() => run(() => api.leave.review(r.id, true), "Leave approved")} onReject={() => run(() => api.leave.review(r.id, false), "Leave rejected")} />
+                    ) : <div className="flex items-center gap-2"><StatusBadge status={r.status} />{isHr && r.status === "approved" && <Button size="sm" variant="ghost" onClick={() => run(() => api.leave.cancel(r.id), "Cancelled")}>Cancel</Button>}</div>}
                   </li>
                 );
               })}
@@ -123,7 +135,7 @@ export default function LeavePage() {
                 <span className="w-24 shrink-0 font-medium">{formatDate(h.date, "EEE, d MMM")}</span>
                 <span className="flex-1">{h.name}</span>
                 {h.optional && <Badge>Optional</Badge>}
-                {isHr && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${h.name}?`} confirmLabel="Remove" onConfirm={() => run(() => services.leave.removeHoliday(h.id), "Removed")}><Trash2 /></ConfirmButton>}
+                {isHr && <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${h.name}?`} confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeHoliday(h.id), "Removed")}><Trash2 /></ConfirmButton>}
               </li>
             ))}
           </ul>
@@ -139,7 +151,7 @@ export default function LeavePage() {
                 <Td>{ty.code}</Td><Td>{ty.annualQuota}</Td><Td>{ty.paid ? "Yes" : "No (loss of pay)"}</Td><Td>{ty.carryForward ? "Yes" : "No"}</Td>
                 <Td><div className="flex justify-end gap-1">
                   <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setTypeEdit({ id: ty.id, v: { name: ty.name, code: ty.code, annualQuota: ty.annualQuota, paid: ty.paid, carryForward: ty.carryForward, color: ty.color } })}><Pencil /></Button>
-                  <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${ty.name}?`} description="Types with history are archived." confirmLabel="Remove" onConfirm={() => run(() => services.leave.removeType(ty.id), "Removed")}><Trash2 /></ConfirmButton>
+                  <ConfirmButton variant="ghost" size="icon" aria-label="Remove" title={`Remove ${ty.name}?`} description="Types with history are archived." confirmLabel="Remove" onConfirm={() => run(() => api.leave.removeType(ty.id), "Removed")}><Trash2 /></ConfirmButton>
                 </div></Td>
               </tr>
             ))}
@@ -148,7 +160,7 @@ export default function LeavePage() {
       )}
 
       <Dialog open={applying} onClose={() => setApplying(false)} title="Apply for leave"
-        footer={<><Button variant="outline" onClick={() => setApplying(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.leave.apply(apply.values), "Leave requested")) setApplying(false); }}>Submit</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setApplying(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.leave.apply(apply.values), "Leave requested")) setApplying(false); }}>Submit</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Leave type" className="sm:col-span-2">
             <Select {...apply.bind("leaveTypeId")}>{data.balances.map((b) => <option key={b.type.id} value={b.type.id}>{b.type.name}{b.type.paid ? ` (${b.available} left)` : ""}</option>)}</Select>
@@ -162,7 +174,7 @@ export default function LeavePage() {
       </Dialog>
 
       <Dialog open={!!typeEdit} onClose={() => setTypeEdit(undefined)} title={typeEdit?.id ? "Edit leave type" : "New leave type"}
-        footer={<><Button variant="outline" onClick={() => setTypeEdit(undefined)}>Cancel</Button><Button onClick={() => { if (typeEdit && run(() => services.leave.saveType(typeEdit.v, typeEdit.id), "Saved")) setTypeEdit(undefined); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setTypeEdit(undefined)}>Cancel</Button><Button onClick={async () => { if (typeEdit && await run(() => api.leave.saveType(typeEdit.v, typeEdit.id), "Saved")) setTypeEdit(undefined); }}>Save</Button></>}>
         {typeEdit && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name"><Input value={typeEdit.v.name} onChange={(e) => setTypeEdit({ ...typeEdit, v: { ...typeEdit.v, name: e.target.value } })} /></Field>
@@ -176,7 +188,7 @@ export default function LeavePage() {
       </Dialog>
 
       <Dialog open={!!holiday} onClose={() => setHoliday(undefined)} title="Add holiday"
-        footer={<><Button variant="outline" onClick={() => setHoliday(undefined)}>Cancel</Button><Button onClick={() => { if (holiday && run(() => services.leave.saveHoliday(holiday), "Holiday added")) setHoliday(undefined); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setHoliday(undefined)}>Cancel</Button><Button onClick={async () => { if (holiday && await run(() => api.leave.saveHoliday(holiday), "Holiday added")) setHoliday(undefined); }}>Save</Button></>}>
         {holiday && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name"><Input value={holiday.name} onChange={(e) => setHoliday({ ...holiday, name: e.target.value })} /></Field>

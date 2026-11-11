@@ -13,34 +13,38 @@ import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { OrgNode } from "@/core/services/people";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 type Tab = "chart" | "departments" | "designations" | "locations";
 type Editing = { kind: Exclude<Tab, "chart">; id?: string; values: Record<string, string> };
 
 export default function OrganizationPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<Tab>("chart");
   const [editing, setEditing] = React.useState<Editing>();
-  const { data } = useLiveQuery(() => ({
-    chart: services.employees.orgChart(),
-    departments: services.organization.departments(),
-    designations: services.organization.designations(),
-    locations: services.organization.locations(),
-  }));
+  const { data } = useLiveQuery(async () => {
+    const [chart, departments, designations, locations] = await Promise.all([
+      api.employees.orgChart(),
+      api.organization.departments(),
+      api.organization.designations(),
+      api.organization.locations(),
+    ]);
+    return { chart, departments, designations, locations };
+  });
   if (!data) return null;
   const isHr = user?.role === "hr_admin";
   const count = (key: "departmentId" | "designationId" | "locationId", id: string) => people.active.filter((u) => u[key] === id).length;
 
-  const save = () => {
+  const save = async () => {
     if (!editing) return;
     const v = editing.values;
     const r =
-      editing.kind === "departments" ? run(() => services.organization.saveDepartment({ name: v.name, code: v.code, headId: v.headId, costCenter: v.costCenter }, editing.id), "Saved")
-      : editing.kind === "designations" ? run(() => services.organization.saveDesignation({ name: v.name, level: Number(v.level) }, editing.id), "Saved")
-      : run(() => services.organization.saveLocation({ name: v.name, city: v.city, country: v.country }, editing.id), "Saved");
+      editing.kind === "departments" ? await run(() => api.organization.saveDepartment({ name: v.name, code: v.code, headId: v.headId, costCenter: v.costCenter }, editing.id), "Saved")
+      : editing.kind === "designations" ? await run(() => api.organization.saveDesignation({ name: v.name, level: Number(v.level) }, editing.id), "Saved")
+      : await run(() => api.organization.saveLocation({ name: v.name, city: v.city, country: v.country }, editing.id), "Saved");
     if (r) setEditing(undefined);
   };
   const bind = (k: string) => ({ value: editing?.values[k] ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setEditing((x) => x && { ...x, values: { ...x.values, [k]: e.target.value } }) });
@@ -68,7 +72,7 @@ export default function OrganizationPage() {
           <Table head={["Department", "Code", "Head", "Cost centre", "People", ""]}>
             {data.departments.map((d) => (
               <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.code}</Td><Td>{people.name(d.headId)}</Td><Td>{d.costCenter ?? "—"}</Td><Td>{count("departmentId", d.id)}</Td>
-                <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", costCenter: d.costCenter ?? "" }, () => services.organization.removeDepartment(d.id))}</Td></tr>
+                <Td>{rowActions("departments", d.id, { name: d.name, code: d.code, headId: d.headId ?? "", costCenter: d.costCenter ?? "" }, () => api.organization.removeDepartment(d.id))}</Td></tr>
             ))}
           </Table>
         </Section>
@@ -78,7 +82,7 @@ export default function OrganizationPage() {
           <Table head={["Designation", "Level", "People", ""]}>
             {data.designations.map((d) => (
               <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>L{d.level}</Td><Td>{count("designationId", d.id)}</Td>
-                <Td>{rowActions("designations", d.id, { name: d.name, level: String(d.level) }, () => services.organization.removeDesignation(d.id))}</Td></tr>
+                <Td>{rowActions("designations", d.id, { name: d.name, level: String(d.level) }, () => api.organization.removeDesignation(d.id))}</Td></tr>
             ))}
           </Table>
         </Section>
@@ -88,7 +92,7 @@ export default function OrganizationPage() {
           <Table head={["Location", "City", "Country", "People", ""]}>
             {data.locations.map((d) => (
               <tr key={d.id}><Td className="font-medium">{d.name}</Td><Td>{d.city}</Td><Td>{d.country}</Td><Td>{count("locationId", d.id)}</Td>
-                <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country }, () => services.organization.removeLocation(d.id))}</Td></tr>
+                <Td>{rowActions("locations", d.id, { name: d.name, city: d.city, country: d.country }, () => api.organization.removeLocation(d.id))}</Td></tr>
             ))}
           </Table>
         </Section>

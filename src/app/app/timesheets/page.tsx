@@ -15,10 +15,11 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import type { Project } from "@/core/domain/types";
 import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function TimesheetsPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<"mine" | "approvals" | "projects">("mine");
@@ -27,7 +28,10 @@ export default function TimesheetsPage() {
   const t = today();
   const form = useForm({ projectId: "", date: t, hours: "8", note: "" });
   const canManage = user?.role === "hr_admin" || user?.role === "manager";
-  const { data } = useLiveQuery(() => ({ projects: services.timesheets.projects(), entries: services.timesheets.entries() }), [user?.id]);
+  const { data } = useLiveQuery(async () => {
+    const [projects, entries] = await Promise.all([api.timesheets.projects(), api.timesheets.entries()]);
+    return { projects, entries };
+  }, [user?.id]);
   if (!data || !user) return null;
   const pName = (id: string) => data.projects.find((p) => p.id === id)?.name ?? "—";
   const mine = data.entries.filter((e) => e.userId === user.id);
@@ -40,7 +44,7 @@ export default function TimesheetsPage() {
   return (
     <>
       <PageHeader title="Projects & timesheets" actions={<>
-        <Button variant="outline" disabled={!drafts} onClick={() => run(() => services.timesheets.submit(), "Timesheet submitted")}><Send /> Submit {drafts || ""}</Button>
+        <Button variant="outline" disabled={!drafts} onClick={() => run(() => api.timesheets.submit(), "Timesheet submitted")}><Send /> Submit {drafts || ""}</Button>
         <Button onClick={() => { form.reset({ projectId: myProjects[0]?.id ?? "", date: t, hours: "8", note: "" }); setLogging(true); }}><Plus /> Log time</Button>
       </>} />
       <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={[{ id: "mine", label: "My time" }, ...(canManage ? [{ id: "approvals" as const, label: "Approvals", count: pending.length }, { id: "projects" as const, label: "Projects" }] : [])]} /></div>
@@ -58,7 +62,7 @@ export default function TimesheetsPage() {
                 {mine.map((e) => (
                   <tr key={e.id}>
                     <Td>{formatDate(e.date, "EEE d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td><Td className="text-muted-foreground">{e.note}</Td><Td><StatusBadge status={e.status} /></Td>
-                    <Td>{(e.status === "draft" || e.status === "rejected") && <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => run(() => services.timesheets.removeEntry(e.id), "Deleted")}><Trash2 /></Button>}</Td>
+                    <Td>{(e.status === "draft" || e.status === "rejected") && <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => run(() => api.timesheets.removeEntry(e.id), "Deleted")}><Trash2 /></Button>}</Td>
                   </tr>
                 ))}
               </Table>
@@ -74,7 +78,7 @@ export default function TimesheetsPage() {
               {team.map((e) => (
                 <tr key={e.id}>
                   <Td>{people.name(e.userId)}</Td><Td>{formatDate(e.date, "d MMM")}</Td><Td>{pName(e.projectId)}</Td><Td>{e.hours}</Td>
-                  <Td>{e.status === "submitted" ? <ApproveButtons onApprove={() => run(() => services.timesheets.review(e.id, true), "Approved")} onReject={() => run(() => services.timesheets.review(e.id, false), "Rejected")} /> : <StatusBadge status={e.status} />}</Td>
+                  <Td>{e.status === "submitted" ? <ApproveButtons onApprove={() => run(() => api.timesheets.review(e.id, true), "Approved")} onReject={() => run(() => api.timesheets.review(e.id, false), "Rejected")} /> : <StatusBadge status={e.status} />}</Td>
                 </tr>
               ))}
             </Table>
@@ -104,7 +108,7 @@ export default function TimesheetsPage() {
       )}
 
       <Dialog open={logging} onClose={() => setLogging(false)} title="Log time"
-        footer={<><Button variant="outline" onClick={() => setLogging(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.timesheets.log({ ...form.values, hours: Number(form.values.hours) }), "Time logged")) setLogging(false); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setLogging(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.timesheets.log({ ...form.values, hours: Number(form.values.hours) }), "Time logged")) setLogging(false); }}>Save</Button></>}>
         {myProjects.length === 0 ? <p className="text-sm text-muted-foreground">You are not a member of any active project.</p> : (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Project" className="sm:col-span-2"><Select {...form.bind("projectId")}>{myProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
@@ -116,7 +120,7 @@ export default function TimesheetsPage() {
       </Dialog>
 
       <Dialog open={!!project} onClose={() => setProject(undefined)} wide title={project?.id ? "Edit project" : "New project"}
-        footer={<><Button variant="outline" onClick={() => setProject(undefined)}>Cancel</Button><Button onClick={() => { if (project && run(() => services.timesheets.saveProject(project.v, project.id), "Project saved")) setProject(undefined); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setProject(undefined)}>Cancel</Button><Button onClick={async () => { if (project && await run(() => api.timesheets.saveProject(project.v, project.id), "Project saved")) setProject(undefined); }}>Save</Button></>}>
         {project && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name"><Input value={project.v.name} onChange={(e) => setProject({ ...project, v: { ...project.v, name: e.target.value } })} /></Field>

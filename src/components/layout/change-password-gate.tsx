@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/form";
 import { useAction } from "@/hooks/use-action";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 /** Forces people signing in with a temporary password to choose their own. */
 export function ChangePasswordGate() {
-  const { user, impersonator, services } = useApp();
+  const { user, impersonator } = useApp();
   const run = useAction();
   const [next, setNext] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
@@ -23,7 +24,7 @@ export function ChangePasswordGate() {
       footer={
         <Button
           disabled={next.length < 8 || next !== confirm}
-          onClick={() => run(() => services.auth.changePassword(user.password, next), "Password updated")}
+          onClick={() => run(() => api.auth.setInitialPassword(next), "Password updated")}
         >
           Save password
         </Button>

@@ -15,21 +15,26 @@ import { usePeople } from "@/hooks/use-people";
 import type { ExpenseCategory } from "@/core/domain/types";
 import { formatDate, today } from "@/core/infrastructure/dates";
 import { humanize, money } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 const CATS: ExpenseCategory[] = ["travel", "meals", "internet", "equipment", "training", "other"];
 
 export default function ExpensesPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<"mine" | "team">("mine");
   const [open, setOpen] = React.useState(false);
   const form = useForm({ title: "", category: "travel" as ExpenseCategory, amount: "", date: today(), description: "" });
-  const { data } = useLiveQuery(() => services.expenses.claims(), [user?.id]);
-  if (!data || !user) return null;
+  const { data: result } = useLiveQuery(async () => {
+    const [claims, manages] = await Promise.all([api.expenses.claims(), api.employees.isManagerOfAnyone()]);
+    return { claims, manages };
+  }, [user?.id]);
+  if (!result || !user) return null;
+  const data = result.claims;
   const isFinance = user.role === "finance" || user.role === "hr_admin";
-  const isApprover = services.employees.isManagerOfAnyone() || isFinance;
+  const isApprover = result.manages || isFinance;
   const mine = data.filter((c) => c.userId === user.id);
   const others = data.filter((c) => c.userId !== user.id);
   const sum = (xs: typeof data) => xs.reduce((s, c) => s + c.amount, 0);
@@ -55,9 +60,9 @@ export default function ExpensesPage() {
                 <Td>{humanize(c.category)}</Td><Td>{formatDate(c.date, "d MMM")}</Td><Td className="font-medium">{money(c.amount)}</Td>
                 <Td><StatusBadge status={c.status} /></Td>
                 <Td>
-                  {tab === "mine" && c.status === "submitted" && <Button size="sm" variant="ghost" onClick={() => run(() => services.expenses.withdraw(c.id), "Claim withdrawn")}>Withdraw</Button>}
-                  {tab === "team" && c.status === "submitted" && <ApproveButtons onApprove={() => run(() => services.expenses.review(c.id, true), "Approved")} onReject={() => run(() => services.expenses.review(c.id, false), "Rejected")} />}
-                  {tab === "team" && c.status === "approved" && isFinance && <Button size="sm" variant="success" onClick={() => run(() => services.expenses.reimburse(c.id), "Reimbursed")}>Reimburse</Button>}
+                  {tab === "mine" && c.status === "submitted" && <Button size="sm" variant="ghost" onClick={() => run(() => api.expenses.withdraw(c.id), "Claim withdrawn")}>Withdraw</Button>}
+                  {tab === "team" && c.status === "submitted" && <ApproveButtons onApprove={() => run(() => api.expenses.review(c.id, true), "Approved")} onReject={() => run(() => api.expenses.review(c.id, false), "Rejected")} />}
+                  {tab === "team" && c.status === "approved" && isFinance && <Button size="sm" variant="success" onClick={() => run(() => api.expenses.reimburse(c.id), "Reimbursed")}>Reimburse</Button>}
                 </Td>
               </tr>
             ))}
@@ -65,7 +70,7 @@ export default function ExpensesPage() {
         )}
       </Section>
       <Dialog open={open} onClose={() => setOpen(false)} title="New expense claim"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.expenses.submit({ ...form.values, amount: Number(form.values.amount) }), "Claim submitted")) setOpen(false); }}>Submit</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.expenses.submit({ ...form.values, amount: Number(form.values.amount) }), "Claim submitted")) setOpen(false); }}>Submit</Button></>}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Title" className="sm:col-span-2"><Input {...form.bind("title")} /></Field>
           <Field label="Category"><Select {...form.bind("category")}>{CATS.map((c) => <option key={c} value={c}>{humanize(c)}</option>)}</Select></Field>

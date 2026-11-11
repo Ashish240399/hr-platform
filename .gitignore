@@ -6,3 +6,6 @@ next-env.d.ts
 .env*.local
 .vercel
 coverage
+
+# Local JSON database (used until MONGODB_URI is set)
+.data

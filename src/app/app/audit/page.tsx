@@ -7,13 +7,12 @@ import { Input } from "@/components/ui/form";
 import { Table, Td } from "@/components/ui/misc";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
-import { useApp } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function AuditPage() {
-  const { services } = useApp();
   const people = usePeople();
   const [q, setQ] = React.useState("");
-  const { data = [] } = useLiveQuery(() => services.audit.entries());
+  const { data = [] } = useLiveQuery(() => api.audit.entries());
   const list = data.filter((e) => `${e.action} ${e.details} ${people.name(e.actorId)}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <>

@@ -6,12 +6,11 @@ import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { formatDate } from "@/core/infrastructure/dates";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export function NotificationBell() {
-  const services = useServices();
   const [open, setOpen] = React.useState(false);
-  const { data = [] } = useLiveQuery(() => services.workspace.notifications());
+  const { data = [] } = useLiveQuery(() => api.workspace.notifications());
   const unread = data.filter((n) => !n.read).length;
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -32,7 +31,7 @@ export function NotificationBell() {
           <div className="flex items-center justify-between border-b px-4 py-2.5">
             <span className="text-sm font-semibold">Notifications</span>
             {unread > 0 && (
-              <button className="text-xs text-primary" onClick={() => services.workspace.markNotificationsRead()}>Mark all read</button>
+              <button className="text-xs text-primary" onClick={() => void api.workspace.markNotificationsRead().catch(() => undefined)}>Mark all read</button>
             )}
           </div>
           <ul className="max-h-96 divide-y overflow-y-auto">

@@ -15,6 +15,7 @@ import { usePeople } from "@/hooks/use-people";
 import type { Praise } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 const BADGES: Record<Praise["badge"], { label: string; emoji: string }> = {
@@ -26,12 +27,15 @@ const BADGES: Record<Praise["badge"], { label: string; emoji: string }> = {
 };
 
 export default function RecognitionPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [open, setOpen] = React.useState(false);
   const [v, setV] = React.useState({ toId: "", badge: "team_player" as Praise["badge"], message: "" });
-  const { data } = useLiveQuery(() => ({ wall: services.recognition.wall(), top: services.recognition.leaderboard() }));
+  const { data } = useLiveQuery(async () => {
+    const [wall, top] = await Promise.all([api.recognition.wall(), api.recognition.leaderboard()]);
+    return { wall, top };
+  });
   if (!data || !user) return null;
   return (
     <>
@@ -50,11 +54,11 @@ export default function RecognitionPage() {
                     <Badge tone="amber" className="mt-1">{BADGES[p.badge].emoji} {BADGES[p.badge].label}</Badge>
                     <p className="mt-2 text-sm">{p.message}</p>
                     <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-                      <button onClick={() => run(() => services.recognition.toggleLike(p.id))} className={cn("flex items-center gap-1", liked && "text-pink-500")} aria-pressed={liked}>
+                      <button onClick={() => run(() => api.recognition.toggleLike(p.id))} className={cn("flex items-center gap-1", liked && "text-pink-500")} aria-pressed={liked}>
                         <Heart className={cn("size-4", liked && "fill-current")} /> {p.likes.length}
                       </button>
                       <span>{formatDate(p.createdAt.slice(0, 10))}</span>
-                      {(p.fromId === user.id || user.role === "hr_admin") && <button className="ml-auto" aria-label="Delete" onClick={() => run(() => services.recognition.remove(p.id), "Removed")}><Trash2 className="size-4" /></button>}
+                      {(p.fromId === user.id || user.role === "hr_admin") && <button className="ml-auto" aria-label="Delete" onClick={() => run(() => api.recognition.remove(p.id), "Removed")}><Trash2 className="size-4" /></button>}
                     </div>
                   </div>
                 </div>
@@ -70,7 +74,7 @@ export default function RecognitionPage() {
         </Section>
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Give praise"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.recognition.give(v), "Praise posted")) setOpen(false); }}>Post</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.recognition.give(v), "Praise posted")) setOpen(false); }}>Post</Button></>}>
         <div className="space-y-4">
           <Field label="Colleague"><Select value={v.toId} onChange={(e) => setV({ ...v, toId: e.target.value })}><option value="">Choose…</option>{people.active.filter((p) => p.id !== user.id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
           <div className="flex flex-wrap gap-2">

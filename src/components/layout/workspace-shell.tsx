@@ -12,6 +12,7 @@ import { BRAND } from "@/config/brand";
 import { MODULE_UI, TAB_PRIORITY } from "@/config/module-ui";
 import type { ModuleId } from "@/core/domain/types";
 import { CATEGORY_LABELS, MODULES, ModuleCatalog, type ModuleCategory } from "@/core/modules/catalog";
+import { api } from "@/lib/api/client";
 import { cn, ROLE_LABELS } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
 import { NotificationBell } from "./notification-bell";
@@ -25,7 +26,7 @@ function moduleForPath(path: string): ModuleId | undefined {
 }
 
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
-  const { user, company, plan, impersonator, canAccess, services } = useApp();
+  const { user, company, plan, impersonator, canAccess, modules } = useApp();
   const router = useRouter();
   const pathname = usePathname();
   const [drawer, setDrawer] = React.useState(false);
@@ -50,7 +51,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     if (!current || allowed) return "";
     if (company.status === "suspended") return "This workspace is suspended.";
     const def = ModuleCatalog.get(current);
-    if (!services.ctx.effectiveModules().includes(current))
+    if (!modules.includes(current))
       return `${def.name} is not included in your ${plan?.name ?? ""} plan. Contact your provider to upgrade.`;
     return `Your role does not have access to ${def.name}.`;
   })();
@@ -130,9 +131,10 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           Support access: you are viewing {company.name} as {user.name}.
           <button
             className="font-semibold underline"
-            onClick={() => {
-              services.auth.stopImpersonating();
-              router.push(`/platform/companies/${company.id}`);
+            onClick={async () => {
+              const companyId = company.id;
+              await api.auth.stopImpersonating().catch(() => undefined);
+              router.push(`/platform/companies/${companyId}`);
             }}
           >
             Return to platform
@@ -175,7 +177,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 }
 
 function UserMenu() {
-  const { user, services } = useApp();
+  const { user } = useApp();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -201,8 +203,8 @@ function UserMenu() {
           <Link href="/app/account" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted"><Settings className="size-4" /> Account & password</Link>
           <button
             className="flex w-full items-center gap-2 px-3 py-2 text-sm text-danger hover:bg-muted"
-            onClick={() => {
-              services.auth.logout();
+            onClick={async () => {
+              await api.auth.logout().catch(() => undefined);
               router.push("/login");
             }}
           >

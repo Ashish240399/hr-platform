@@ -15,7 +15,9 @@ npm run dev
 
 Open http://localhost:4000 → **Sign in / demo** → pick a persona. Every demo
 account uses the password `demo1234`. Data is stored in the browser
-(`localStorage`); **Reset demo data** on the sign-in page restores it.
+on the server: in `.data/peoplix-db.json` by default, or in MongoDB once
+`MONGODB_URI` is set (see [Database](#database)). **Reset demo data** on the
+sign-in page restores it.
 
 | Persona | Email | What to try |
 |---|---|---|
@@ -86,23 +88,82 @@ the employee themselves. Sensitive changes are written to the audit log.
 ## Architecture
 
 ```
-UI (Next.js 16 App Router, React 19, Tailwind v4)
+Browser  (Next.js 16 App Router, React 19, Tailwind v4)
   │  useApp · useLiveQuery · useAction
+  │  api.leave.apply(...)        src/lib/api/client.ts  (typed from the contract)
+  ▼  HTTP  GET queries / POST commands, HTTP-only signed session cookie
+/api/v1/[[...path]]              src/app/api/v1/[[...path]]/route.ts
   ▼
-ServiceContainer (src/core/container.ts — the only place that picks storage)
-  │  Auth, Platform, Employee, Organization, Attendance, Leave, Timesheet,
-  │  Payroll, Expense, Performance, Recognition, Recruitment, Lifecycle,
-  │  Announcement, Document, Helpdesk, Asset, Analytics, Audit
-  │  (zod validation, plan/role gate, tenant scoping, events)
+ApiApplication (src/server)      routing · session cookie · CSRF checks ·
+  │                              error → status mapping · secret stripping
+  │  ApiRouter → Controller ─┬─ ServiceController (one per resource, allow-list
+  │                          │  from src/api/contract.ts)
+  │                          ├─ SessionController   GET /api/v1/session
+  │                          └─ SystemController    health · demo reset
   ▼
-IRepository<T>  ← KeyValueRepository → localStorage (demo) / memory (tests)
-                  (next: MongoRepository or SQL behind route handlers)
+UnitOfWork  ← loads a snapshot, tracks changes, commits only changed documents
+  │           (nothing is written if the request throws)
+  ▼
+ServiceContainer (src/core)      Auth, Platform, Employee, Organization, Attendance,
+  │                              Leave, Timesheet, Payroll, Expense, Performance,
+  │                              Recognition, Recruitment, Lifecycle, Announcement,
+  │                              Document, Helpdesk, Asset, Analytics, Audit
+  │                              (zod validation, plan/role gate, tenant scoping)
+  ▼
+DatabaseDriver  ← JsonFileDriver (default) · MongoDriver (MONGODB_URI) · MemoryDriver (tests)
 ```
 
 * `TenantService` stamps every write with the caller's `companyId` and filters
-  every read by it, so pages cannot leak data across tenants.
-* `src/core` is framework-free; the same services can run on the server.
-* `EventBus` + `useLiveQuery` refresh every screen after any mutation.
+  every read by it, so requests cannot leak data across tenants.
+* The tenant, user and role always come from the signed session cookie, never
+  from the request body.
+* `src/core` is framework-free; tests run the services directly, the server
+  runs them per request.
+* After every successful command the client bumps a change feed (shared across
+  tabs via `BroadcastChannel`), so every `useLiveQuery` refetches.
+
+## API
+
+`GET /api/v1` lists every endpoint. Each one is `/api/v1/{resource}/{action}`:
+
+| Kind | Method | Arguments | Example |
+|---|---|---|---|
+| Query | `GET` | `?args=` JSON array (URL-encoded) | `GET /api/v1/leave/balances` |
+| Command | `POST` | body `{"args": [...]}`, `Content-Type: application/json` | `POST /api/v1/leave/apply` `{"args":[{"leaveTypeId":"…","from":"2026-12-01","to":"2026-12-02","reason":"Trip"}]}` |
+
+Arguments are the service method's positional parameters. Responses are
+`{"data": …}` or `{"error": {"code", "message"}}` with status 400 (validation),
+401 (sign in), 403 (forbidden / not in plan), 404, 405 (wrong method), 409
+(conflict) or 422 (seat limit). Passwords are never returned.
+
+```bash
+curl -c jar -H 'content-type: application/json' \
+  -d '{"args":["hr@acme.test","demo1234"]}' localhost:4000/api/v1/auth/login
+curl -b jar localhost:4000/api/v1/session
+curl -b jar localhost:4000/api/v1/employees/directory
+```
+
+To expose a new service method, add its name to `queries` or `commands` in
+[`src/api/contract.ts`](src/api/contract.ts). The server route and the typed
+`api.*` client function follow automatically, and TypeScript rejects names
+that are not real methods.
+
+## Database
+
+| Setting | Backend |
+|---|---|
+| nothing | JSON file at `.data/peoplix-db.json` (git-ignored) |
+| `MONGODB_URI` (and optional `MONGODB_DB`) | MongoDB: one collection per entity, `id` stored as `_id`, meta in `_meta` |
+| `DATABASE_DRIVER=memory` | In-memory, lost on restart |
+
+Copy `.env.example` to `.env.local`, set `MONGODB_URI` and restart. On the
+first request against an empty database the demo data is seeded. Set
+`SESSION_SECRET` in production.
+
+Requests are serialized per server process and each one loads the data it
+needs as a snapshot. That is fine for one instance at demo scale. Before
+running several instances or large tenants, move to per-collection queries in
+MongoDB and use transactions in place of the in-process lock.
 
 See [`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md) for the roadmap
 (server-side auth, database, file storage, notifications, statutory payroll).
@@ -119,7 +180,7 @@ See [`docs/PRODUCT_PLAN.md`](docs/PRODUCT_PLAN.md) for the roadmap
 
 ## Demo limitations
 
-This is the phase-1 interactive build: authentication and data live in the
-browser, passwords are not hashed, and payroll tax rules are simplified
-(illustrative TDS estimate). Do not use it with real employee data until the
-phase-2 server backend is in place.
+Data and sessions now live on the server, but passwords are still stored
+unhashed and payroll tax rules are simplified (illustrative TDS estimate). Do
+not use it with real employee data until passwords are hashed (e.g. bcrypt or
+argon2 in `AuthService`).

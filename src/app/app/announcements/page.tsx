@@ -12,17 +12,21 @@ import { useAction } from "@/hooks/use-action";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import { formatDate } from "@/core/infrastructure/dates";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function AnnouncementsPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [open, setOpen] = React.useState(false);
   const [v, setV] = React.useState({ title: "", body: "", audience: "all" as "all" | "department", departmentId: "", pinned: false, requiresAck: false });
-  const { data } = useLiveQuery(() => ({ feed: services.announcements.feed(), departments: services.organization.departments() }));
+  const { data } = useLiveQuery(async () => {
+    const [feed, departments, canPost] = await Promise.all([api.announcements.feed(), api.organization.departments(), api.announcements.canManage()]);
+    return { feed, departments, canPost };
+  });
   if (!data || !user) return null;
-  const canPost = services.announcements.canManage();
+  const canPost = data.canPost;
   const isHr = user.role === "hr_admin";
   return (
     <>
@@ -39,12 +43,12 @@ export default function AnnouncementsPage() {
                     {a.audience === "department" && <Badge tone="blue">{data.departments.find((d) => d.id === a.departmentId)?.name}</Badge>}</h2>
                   <p className="text-xs text-muted-foreground">{people.name(a.authorId)} · {formatDate(a.createdAt.slice(0, 10))}</p>
                 </div>
-                {(a.authorId === user.id || isHr) && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title="Delete announcement?" confirmLabel="Delete" onConfirm={() => run(() => services.announcements.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
+                {(a.authorId === user.id || isHr) && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title="Delete announcement?" confirmLabel="Delete" onConfirm={() => run(() => api.announcements.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
               </div>
               <p className="mt-3 text-sm whitespace-pre-line">{a.body}</p>
               {a.requiresAck && (
                 <div className="mt-4 flex flex-wrap items-center gap-3 border-t pt-3">
-                  {acked ? <Badge tone="green">You acknowledged this</Badge> : <Button size="sm" onClick={() => run(() => services.announcements.acknowledge(a.id), "Acknowledged")}>Acknowledge</Button>}
+                  {acked ? <Badge tone="green">You acknowledged this</Badge> : <Button size="sm" onClick={() => run(() => api.announcements.acknowledge(a.id), "Acknowledged")}>Acknowledge</Button>}
                   {(isHr || a.authorId === user.id) && <span className="text-xs text-muted-foreground">{a.acknowledgedBy.length} of {people.active.length} acknowledged</span>}
                 </div>
               )}
@@ -53,7 +57,7 @@ export default function AnnouncementsPage() {
         })}
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="New announcement"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={() => { if (run(() => services.announcements.save(v), "Posted")) setOpen(false); }}>Post</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={async () => { if (await run(() => api.announcements.save(v), "Posted")) setOpen(false); }}>Post</Button></>}>
         <div className="space-y-4">
           <Field label="Title"><Input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
           <Field label="Message"><Textarea rows={6} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} /></Field>

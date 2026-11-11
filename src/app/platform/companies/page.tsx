@@ -14,13 +14,15 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import type { CompanyTemplateId, ModuleId } from "@/core/domain/types";
 import { COMPANY_TEMPLATES, MODULES, ModuleCatalog } from "@/core/modules/catalog";
 import { money } from "@/lib/utils";
-import { useServices } from "@/providers/app-provider";
+import { api } from "@/lib/api/client";
 
 export default function CompaniesPage() {
-  const services = useServices();
   const [q, setQ] = React.useState("");
   const [open, setOpen] = React.useState(false);
-  const { data = [] } = useLiveQuery(() => services.platform.companies().map((c) => services.platform.metrics(c)));
+  const { data = [] } = useLiveQuery(async () => {
+    const companies = await api.platform.companies();
+    return Promise.all(companies.map((c) => api.platform.metrics(c)));
+  });
   const list = data.filter((m) => m.company.name.toLowerCase().includes(q.toLowerCase()));
 
   return (
@@ -58,9 +60,8 @@ export default function CompaniesPage() {
 }
 
 function CreateCompanyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const services = useServices();
   const run = useAction();
-  const plans = useLiveQuery(() => services.platform.plans()).data ?? [];
+  const plans = useLiveQuery(() => api.platform.plans()).data ?? [];
   const [step, setStep] = React.useState(0);
   const [created, setCreated] = React.useState<{ password: string; email: string }>();
   const form = useForm({
@@ -85,8 +86,8 @@ function CreateCompanyDialog({ open, onClose }: { open: boolean; onClose: () => 
     onClose();
   };
 
-  const submit = () => {
-    const r = run(() => services.platform.createCompany({ ...form.values, modules }), "Company created");
+  const submit = async () => {
+    const r = await run(() => api.platform.createCompany({ ...form.values, modules }), "Company created");
     if (r) {
       setCreated({ password: r.temporaryPassword, email: r.admin.email });
       close();

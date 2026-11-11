@@ -12,21 +12,25 @@ import { Avatar, Table, Td } from "@/components/ui/misc";
 import { EmployeeDialog } from "@/components/workspace/employee-form";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { ROLE_LABELS } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function EmployeesPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const [q, setQ] = React.useState("");
   const [dept, setDept] = React.useState("");
   const [showExited, setShowExited] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const [created, setCreated] = React.useState<{ password: string; email: string }>();
-  const { data } = useLiveQuery(() => ({
-    people: services.employees.directory(showExited),
-    departments: services.organization.departments(),
-    designations: services.organization.designations(),
-    seats: services.employees.seats(),
-  }), [showExited]);
+  const { data } = useLiveQuery(async () => {
+    const [people, departments, designations, seats] = await Promise.all([
+      api.employees.directory(showExited),
+      api.organization.departments(),
+      api.organization.designations(),
+      api.employees.seats(),
+    ]);
+    return { people, departments, designations, seats };
+  }, [showExited]);
   if (!data) return null;
   const isHr = user?.role === "hr_admin";
   const deptName = (id?: string) => data.departments.find((d) => d.id === id)?.name ?? "—";

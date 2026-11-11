@@ -12,31 +12,53 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { usePeople } from "@/hooks/use-people";
 import { formatDate, today } from "@/core/infrastructure/dates";
 import { ROLE_LABELS } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function Home() {
-  const { user, company, canAccess, services } = useApp();
+  const { user, company, canAccess } = useApp();
   const people = usePeople();
   const run = useAction();
   const t = today();
+  const can = {
+    attendance: canAccess("attendance"),
+    leave: canAccess("leave"),
+    expenses: canAccess("expenses"),
+    timesheets: canAccess("timesheets"),
+    announcements: canAccess("announcements"),
+    onboarding: canAccess("onboarding"),
+  };
 
-  const { data } = useLiveQuery(() => {
-    const s = services;
-    const can = (m: Parameters<typeof canAccess>[0]) => canAccess(m);
-    const isApprover = s.employees.isManagerOfAnyone();
+  const { data } = useLiveQuery(async () => {
+    const me = user!.id;
+    const isApprover = await api.employees.isManagerOfAnyone();
+    const pending = <T extends { status: string; userId: string }>(xs: T[], status: string) =>
+      xs.filter((r) => r.status === status && r.userId !== me).length;
+    const [record, leaveReqs, regs, claims, entries, onLeave, holidays, balances, announcements, tasks] = await Promise.all([
+      can.attendance ? api.attendance.todayRecord() : undefined,
+      can.leave && isApprover ? api.leave.requests() : [],
+      can.attendance && isApprover ? api.attendance.regularizations() : [],
+      can.expenses && isApprover ? api.expenses.claims() : [],
+      can.timesheets && isApprover ? api.timesheets.entries() : [],
+      can.leave ? api.leave.onLeave(t) : [],
+      can.leave ? api.leave.holidays() : [],
+      can.leave ? api.leave.balances() : [],
+      can.announcements ? api.announcements.feed() : [],
+      can.onboarding ? api.lifecycle.tasks() : [],
+    ]);
     return {
-      record: can("attendance") ? s.attendance.todayRecord() : undefined,
-      pendingLeave: can("leave") && isApprover ? s.leave.requests().filter((r) => r.status === "pending" && r.userId !== user!.id).length : 0,
-      pendingReg: can("attendance") && isApprover ? s.attendance.regularizations().filter((r) => r.status === "pending" && r.userId !== user!.id).length : 0,
-      pendingExp: can("expenses") && isApprover ? s.expenses.claims().filter((r) => r.status === "submitted" && r.userId !== user!.id).length : 0,
-      pendingTime: can("timesheets") && isApprover ? s.timesheets.entries().filter((r) => r.status === "submitted" && r.userId !== user!.id).length : 0,
-      onLeave: can("leave") ? s.leave.onLeave(t) : [],
-      holidays: can("leave") ? s.leave.holidays().filter((h) => h.date >= t).slice(0, 3) : [],
-      balances: can("leave") ? s.leave.balances().filter((b) => b.type.paid) : [],
-      announcements: can("announcements") ? s.announcements.feed().slice(0, 3) : [],
-      myTasks: can("onboarding") ? s.lifecycle.tasks().filter((x) => !x.done && x.userId === user!.id) : [],
+      record,
+      pendingLeave: pending(leaveReqs, "pending"),
+      pendingReg: pending(regs, "pending"),
+      pendingExp: pending(claims, "submitted"),
+      pendingTime: pending(entries, "submitted"),
+      onLeave,
+      holidays: holidays.filter((h) => h.date >= t).slice(0, 3),
+      balances: balances.filter((b) => b.type.paid),
+      announcements: announcements.slice(0, 3),
+      myTasks: tasks.filter((x) => !x.done && x.userId === me),
     };
-  }, [user?.id]);
+  }, [user?.id, t, ...Object.values(can)]);
 
   if (!user || !company || !data) return null;
   const hour = new Date().getHours();
@@ -61,8 +83,8 @@ export default function Home() {
                 </p>
                 <p className="text-xs text-muted-foreground">Shift {company.settings.shiftStart}–{company.settings.shiftEnd}</p>
               </div>
-              {!data.record && <Button onClick={() => run(() => services.attendance.clockIn(), "Clocked in")}><LogIn /> Clock in</Button>}
-              {data.record && !data.record.clockOut && <Button variant="outline" onClick={() => run(() => services.attendance.clockOut(), "Clocked out")}><LogOut /> Clock out</Button>}
+              {!data.record && <Button onClick={() => run(() => api.attendance.clockIn(), "Clocked in")}><LogIn /> Clock in</Button>}
+              {data.record && !data.record.clockOut && <Button variant="outline" onClick={() => run(() => api.attendance.clockOut(), "Clocked out")}><LogOut /> Clock out</Button>}
               {data.record?.clockOut && <StatusBadge status={data.record.status} />}
             </div>
           </Card>

@@ -1,27 +1,46 @@
 "use client";
 
 import * as React from "react";
-import { useDataVersion, useServices } from "@/providers/app-provider";
+import { errorMessage } from "@/lib/utils";
+import { useDataVersion } from "@/providers/app-provider";
 
 /**
- * Runs a service query and re-runs it whenever data changes (event bus) or a
- * dependency changes. Errors (e.g. a module not in the plan) are returned
- * instead of thrown. Dependencies must be primitives.
+ * Runs an async API query and re-runs it whenever data changes (any
+ * successful command, in this or another tab) or a dependency changes.
+ * While refetching after a data change the previous result stays visible;
+ * when dependencies change, `data` is undefined until the new result arrives.
+ * Errors (e.g. a module not in the plan) are returned, not thrown.
+ * Dependencies must be primitives.
  */
 export function useLiveQuery<T>(
-  fn: () => T,
+  fn: () => Promise<T>,
   deps: readonly (string | number | boolean | undefined | null)[] = [],
-): { data: T | undefined; error?: string } {
-  const services = useServices();
+): { data: T | undefined; error?: string; loading: boolean } {
   const version = useDataVersion();
   const key = JSON.stringify(deps);
-  return React.useMemo(() => {
-    try {
-      return { data: fn() };
-    } catch (e) {
-      return { data: undefined, error: e instanceof Error ? e.message : String(e) };
-    }
-    // `fn` is re-created every render; the query is keyed by data version and deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, services, key]);
+  const fnRef = React.useRef(fn);
+  const [state, setState] = React.useState<{ key: string; version: number; data?: T; error?: string }>();
+
+  React.useLayoutEffect(() => {
+    fnRef.current = fn;
+  });
+
+  React.useEffect(() => {
+    let live = true;
+    fnRef.current().then(
+      (data) => live && setState({ key, version, data }),
+      (e: unknown) =>
+        live && setState((s) => ({ key, version, data: s?.key === key ? s.data : undefined, error: errorMessage(e) })),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, version]);
+
+  const fresh = state?.key === key;
+  return {
+    data: fresh ? state.data : undefined,
+    error: fresh ? state.error : undefined,
+    loading: !fresh || state.version !== version,
+  };
 }

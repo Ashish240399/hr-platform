@@ -434,6 +434,12 @@ export class LifecycleService extends TenantService {
     return !!a && this.canComplete(task, a);
   }
 
+  /** Ids of the visible tasks the caller may tick off (one call instead of one per task). */
+  toggleableIds(kind?: ChecklistKind): string[] {
+    const actor = this.guard();
+    return this.tasks(kind).filter((t) => this.canComplete(t, actor)).map((t) => t.id);
+  }
+
   toggle(id: string): ChecklistTask {
     const actor = this.guard();
     const task = this.get("checklists", id);

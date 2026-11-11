@@ -4,11 +4,12 @@ import { TrendingDown, UserMinus, UserPlus, Users } from "lucide-react";
 import { BarList, ColumnChart, ErrorState, PageHeader, Section, StatCard } from "@/components/shared";
 import { useLiveQuery } from "@/hooks/use-live-query";
 import { compactMoney, money } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function AnalyticsPage() {
-  const { services, canAccess } = useApp();
-  const { data, error } = useLiveQuery(() => services.analytics.report());
+  const { canAccess } = useApp();
+  const { data, error } = useLiveQuery(() => api.analytics.report());
   if (error) return <ErrorState message={error} />;
   if (!data) return null;
   return (

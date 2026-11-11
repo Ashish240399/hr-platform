@@ -15,10 +15,11 @@ import { usePeople } from "@/hooks/use-people";
 import type { ChecklistKind, ChecklistTask } from "@/core/domain/types";
 import { formatDate, shiftDays, today } from "@/core/infrastructure/dates";
 import { cn, humanize } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function OnboardingPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [tab, setTab] = React.useState<ChecklistKind | "exits">("onboarding");
@@ -26,7 +27,10 @@ export default function OnboardingPage() {
   const [resign, setResign] = React.useState(false);
   const [r, setR] = React.useState({ lastWorkingDay: shiftDays(today(), 60), reason: "" });
   const [newTask, setNewTask] = React.useState<{ userId: string; kind: ChecklistKind; title: string; owner: ChecklistTask["owner"] }>();
-  const { data } = useLiveQuery(() => ({ tasks: services.lifecycle.tasks(), separations: services.lifecycle.separations() }), [user?.id]);
+  const { data } = useLiveQuery(async () => {
+    const [tasks, separations, toggleable] = await Promise.all([api.lifecycle.tasks(), api.lifecycle.separations(), api.lifecycle.toggleableIds()]);
+    return { tasks, separations, canToggle: new Set(toggleable) };
+  }, [user?.id]);
   if (!data || !user) return null;
   const isHr = user.role === "hr_admin";
   const mySep = data.separations.find((s) => s.userId === user.id && (s.status === "pending" || s.status === "approved"));
@@ -54,10 +58,10 @@ export default function OnboardingPage() {
                   <div className="px-4 pt-3"><div className="mb-1 flex justify-between text-xs text-muted-foreground"><span>{done} of {list.length} done</span>{people.byId.get(uid)?.joiningDate && tab === "onboarding" && <span>Joined {formatDate(people.byId.get(uid)!.joiningDate)}</span>}</div><Progress value={(done / list.length) * 100} /></div>
                   <ul className="divide-y">
                     {list.map((t) => {
-                      const can = services.lifecycle.canToggle(t);
+                      const can = data.canToggle.has(t.id);
                       return (
                         <li key={t.id} className="flex items-center gap-3 px-4 py-2.5">
-                          <button disabled={!can} onClick={() => run(() => services.lifecycle.toggle(t.id))} aria-label={t.done ? "Mark not done" : "Mark done"} className="disabled:opacity-40">
+                          <button disabled={!can} onClick={() => run(() => api.lifecycle.toggle(t.id))} aria-label={t.done ? "Mark not done" : "Mark done"} className="disabled:opacity-40">
                             {t.done ? <CheckCircle2 className="size-5 text-success" /> : <Circle className="size-5 text-muted-foreground" />}
                           </button>
                           <span className={cn("flex-1 text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
@@ -89,9 +93,9 @@ export default function OnboardingPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={s.status} />
-                    {isHr && s.status === "pending" && <><Button size="sm" variant="success" onClick={() => run(() => services.lifecycle.review(s.id, true), "Accepted; exit checklist created")}>Accept</Button><Button size="sm" variant="outline" onClick={() => run(() => services.lifecycle.review(s.id, false), "Rejected")}>Reject</Button></>}
-                    {isHr && s.status === "approved" && <ConfirmButton size="sm" title="Complete exit?" description="The account is deactivated and the seat is freed. All exit tasks must be done and assets returned." confirmLabel="Complete exit" onConfirm={() => run(() => services.lifecycle.complete(s.id), "Exit completed")}>Complete exit</ConfirmButton>}
-                    {s.userId === user.id && s.status === "pending" && <Button size="sm" variant="ghost" onClick={() => run(() => services.lifecycle.withdraw(s.id), "Resignation withdrawn")}>Withdraw</Button>}
+                    {isHr && s.status === "pending" && <><Button size="sm" variant="success" onClick={() => run(() => api.lifecycle.review(s.id, true), "Accepted; exit checklist created")}>Accept</Button><Button size="sm" variant="outline" onClick={() => run(() => api.lifecycle.review(s.id, false), "Rejected")}>Reject</Button></>}
+                    {isHr && s.status === "approved" && <ConfirmButton size="sm" title="Complete exit?" description="The account is deactivated and the seat is freed. All exit tasks must be done and assets returned." confirmLabel="Complete exit" onConfirm={() => run(() => api.lifecycle.complete(s.id), "Exit completed")}>Complete exit</ConfirmButton>}
+                    {s.userId === user.id && s.status === "pending" && <Button size="sm" variant="ghost" onClick={() => run(() => api.lifecycle.withdraw(s.id), "Resignation withdrawn")}>Withdraw</Button>}
                   </div>
                 </li>
               ))}
@@ -101,7 +105,7 @@ export default function OnboardingPage() {
       )}
 
       <Dialog open={!!start} onClose={() => setStart(undefined)} title="Start a checklist" description="Creates the default task list for the employee."
-        footer={<><Button variant="outline" onClick={() => setStart(undefined)}>Cancel</Button><Button onClick={() => { if (start && run(() => services.lifecycle.start(start.userId, start.kind), "Checklist created")) { setTab(start.kind); setStart(undefined); } }}>Create</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setStart(undefined)}>Cancel</Button><Button onClick={async () => { if (start && await run(() => api.lifecycle.start(start.userId, start.kind), "Checklist created")) { setTab(start.kind); setStart(undefined); } }}>Create</Button></>}>
         {start && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Employee"><Select value={start.userId} onChange={(e) => setStart({ ...start, userId: e.target.value })}><option value="">Choose…</option>{people.active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
@@ -111,7 +115,7 @@ export default function OnboardingPage() {
       </Dialog>
 
       <Dialog open={!!newTask} onClose={() => setNewTask(undefined)} title="Add task"
-        footer={<><Button variant="outline" onClick={() => setNewTask(undefined)}>Cancel</Button><Button onClick={() => { if (newTask && run(() => services.lifecycle.addTask(newTask), "Task added")) setNewTask(undefined); }}>Add</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setNewTask(undefined)}>Cancel</Button><Button onClick={async () => { if (newTask && await run(() => api.lifecycle.addTask(newTask), "Task added")) setNewTask(undefined); }}>Add</Button></>}>
         {newTask && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Task" className="sm:col-span-2"><Input value={newTask.title} onChange={(e) => setNewTask({ ...newTask, title: e.target.value })} /></Field>
@@ -121,7 +125,7 @@ export default function OnboardingPage() {
       </Dialog>
 
       <Dialog open={resign} onClose={() => setResign(false)} title="Submit resignation" description="HR and your manager are notified."
-        footer={<><Button variant="outline" onClick={() => setResign(false)}>Cancel</Button><Button variant="danger" onClick={() => { if (run(() => services.lifecycle.resign(r), "Resignation submitted")) { setResign(false); setTab("exits"); } }}>Submit</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setResign(false)}>Cancel</Button><Button variant="danger" onClick={async () => { if (await run(() => api.lifecycle.resign(r), "Resignation submitted")) { setResign(false); setTab("exits"); } }}>Submit</Button></>}>
         <div className="space-y-4">
           <Field label="Proposed last working day"><Input type="date" min={shiftDays(today(), 1)} value={r.lastWorkingDay} onChange={(e) => setR({ ...r, lastWorkingDay: e.target.value })} /></Field>
           <Field label="Reason"><Textarea value={r.reason} onChange={(e) => setR({ ...r, reason: e.target.value })} /></Field>

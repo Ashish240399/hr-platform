@@ -14,15 +14,16 @@ import { usePeople } from "@/hooks/use-people";
 import type { Asset } from "@/core/domain/types";
 import { formatDate } from "@/core/infrastructure/dates";
 import { humanize, money } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
 
 export default function AssetsPage() {
-  const { services, user } = useApp();
+  const { user } = useApp();
   const people = usePeople();
   const run = useAction();
   const [edit, setEdit] = React.useState<{ id?: string; name: string; type: Asset["type"]; serialNo: string; value: string }>();
   const [assigning, setAssigning] = React.useState<{ id: string; userId: string }>();
-  const { data } = useLiveQuery(() => services.assets.assets(), [user?.id]);
+  const { data } = useLiveQuery(() => api.assets.assets(), [user?.id]);
   if (!data || !user) return null;
   const isHr = user.role === "hr_admin";
   const count = (s: Asset["status"]) => data.filter((a) => a.status === s).length;
@@ -49,10 +50,10 @@ export default function AssetsPage() {
                 {isHr && (
                   <Td><div className="flex justify-end gap-1">
                     {a.status === "available" && <Button size="sm" variant="outline" onClick={() => setAssigning({ id: a.id, userId: "" })}>Assign</Button>}
-                    {a.status === "assigned" && <Button size="sm" variant="outline" onClick={() => run(() => services.assets.returnAsset(a.id), "Returned")}>Return</Button>}
-                    {a.status === "repair" && <Button size="sm" variant="outline" onClick={() => run(() => services.assets.setStatus(a.id, "available"), "Back in stock")}>Repaired</Button>}
-                    {a.status === "available" && <Button size="sm" variant="ghost" onClick={() => run(() => services.assets.setStatus(a.id, "repair"), "Sent to repair")}>Repair</Button>}
-                    {a.status !== "assigned" && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${a.name}?`} confirmLabel="Delete" onConfirm={() => run(() => services.assets.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
+                    {a.status === "assigned" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.returnAsset(a.id), "Returned")}>Return</Button>}
+                    {a.status === "repair" && <Button size="sm" variant="outline" onClick={() => run(() => api.assets.setStatus(a.id, "available"), "Back in stock")}>Repaired</Button>}
+                    {a.status === "available" && <Button size="sm" variant="ghost" onClick={() => run(() => api.assets.setStatus(a.id, "repair"), "Sent to repair")}>Repair</Button>}
+                    {a.status !== "assigned" && <ConfirmButton variant="ghost" size="icon" aria-label="Delete" title={`Delete ${a.name}?`} confirmLabel="Delete" onConfirm={() => run(() => api.assets.remove(a.id), "Deleted")}><Trash2 /></ConfirmButton>}
                   </div></Td>
                 )}
               </tr>
@@ -61,7 +62,7 @@ export default function AssetsPage() {
         )}
       </Section>
       <Dialog open={!!edit} onClose={() => setEdit(undefined)} title="Add asset"
-        footer={<><Button variant="outline" onClick={() => setEdit(undefined)}>Cancel</Button><Button onClick={() => { if (edit && run(() => services.assets.save({ ...edit, value: Number(edit.value || 0) }, edit.id), "Asset saved")) setEdit(undefined); }}>Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setEdit(undefined)}>Cancel</Button><Button onClick={async () => { if (edit && await run(() => api.assets.save({ ...edit, value: Number(edit.value || 0) }, edit.id), "Asset saved")) setEdit(undefined); }}>Save</Button></>}>
         {edit && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Name"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
@@ -72,7 +73,7 @@ export default function AssetsPage() {
         )}
       </Dialog>
       <Dialog open={!!assigning} onClose={() => setAssigning(undefined)} title="Assign asset"
-        footer={<><Button variant="outline" onClick={() => setAssigning(undefined)}>Cancel</Button><Button disabled={!assigning?.userId} onClick={() => { if (assigning && run(() => services.assets.assign(assigning.id, assigning.userId), "Assigned")) setAssigning(undefined); }}>Assign</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setAssigning(undefined)}>Cancel</Button><Button disabled={!assigning?.userId} onClick={async () => { if (assigning && await run(() => api.assets.assign(assigning.id, assigning.userId), "Assigned")) setAssigning(undefined); }}>Assign</Button></>}>
         <Field label="Employee"><Select value={assigning?.userId ?? ""} onChange={(e) => setAssigning((a) => a && { ...a, userId: e.target.value })}><option value="">Choose…</option>{people.active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
       </Dialog>
     </>
