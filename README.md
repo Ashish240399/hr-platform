@@ -6,6 +6,17 @@ One deployment serves many companies (tenants). The **platform owner**
 **modules** on or off. Employees only see the modules their company bought and
 their role may use.
 
+## Product demo
+
+**Live demo:** https://hr-platform-mauve-zeta.vercel.app → pick a persona under **Quick demo personas** (password `demo1234`, no sign-up needed).
+
+[![Peoplix demo video](docs/demo/demo-preview.jpg)](docs/demo/Peoplix-Demo-All-Roles.mp4)
+
+- **Videos:** [all roles](docs/demo/Peoplix-Demo-All-Roles.mp4) (6 min), or one role at a time: [HR admin](docs/demo/Peoplix-Demo-1-HR-Admin.mp4), [manager](docs/demo/Peoplix-Demo-2-Manager.mp4), [employee](docs/demo/Peoplix-Demo-3-Employee.mp4), [finance](docs/demo/Peoplix-Demo-4-Finance.mp4), [recruiter](docs/demo/Peoplix-Demo-5-Recruiter.mp4), [platform owner](docs/demo/Peoplix-Demo-6-Platform-Owner.mp4)
+- **Usage guide (PDF):** [Peoplix-Usage-Guide.pdf](docs/demo/Peoplix-Usage-Guide.pdf), with click-by-click steps for every role, such as adding an employee, approving leave, running payroll and onboarding a company
+
+More details in [`docs/demo`](docs/demo/README.md).
+
 ## Quick start
 
 ```bash
