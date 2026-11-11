@@ -16,9 +16,11 @@ import { useLiveQuery } from "@/hooks/use-live-query";
 import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 export default function EmployeesPage() {
   const { user } = useApp();
+  const isMobile = useIsMobile();
   const [q, setQ] = React.useState("");
   const [dept, setDept] = React.useState("");
   const [showExited, setShowExited] = React.useState(false);
@@ -45,7 +47,7 @@ export default function EmployeesPage() {
       <PageHeader
         title="Employees"
         description={`${data.seats.used} of ${data.seats.limit} seats used`}
-        actions={<>
+        actions={!isMobile && <>
           <ExportButton dataset="employees" label="Export" size="md" />
           {isHr && <Button variant="outline" onClick={() => setImporting(true)}><Upload /> Import CSV</Button>}
           {isHr && <Button onClick={() => setAdding(true)} disabled={data.seats.remaining === 0}><Plus /> Add employee</Button>}
@@ -60,7 +62,7 @@ export default function EmployeesPage() {
           <option value="">All departments</option>
           {data.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </Select>
-        {isHr && <Button variant="outline" onClick={() => setShowExited(!showExited)}>{showExited ? "Hide" : "Show"} exited</Button>}
+        {isHr && !isMobile && <Button variant="outline" onClick={() => setShowExited(!showExited)}>{showExited ? "Hide" : "Show"} exited</Button>}
       </div>
       <Card className="overflow-hidden">
         {list.length === 0 ? <EmptyState title="No employees match" /> : (

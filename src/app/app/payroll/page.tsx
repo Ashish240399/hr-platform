@@ -18,6 +18,8 @@ import { formatDate, formatMonth, today } from "@/core/infrastructure/dates";
 import { api } from "@/lib/api/client";
 import { money } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
+import { forDevice } from "@/config/mobile";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 type Tab = "runs" | "mine" | "tax" | "loans" | "settlements";
 
@@ -32,16 +34,17 @@ function currentFy() {
 export default function PayrollPage() {
   const { user } = useApp();
   const { data: canManage } = useLiveQuery(() => api.payroll.canManage(), [user?.id]);
+  const isMobile = useIsMobile();
   const [picked, setTab] = React.useState<Tab>();
   if (canManage === undefined) return null;
-  const tab = picked ?? (canManage ? "runs" : "mine");
-  const tabs = [
+  const tabs = forDevice("payroll", [
     ...(canManage ? [{ id: "runs" as const, label: "Payroll runs" }] : []),
     { id: "mine" as const, label: "My payslips" },
     { id: "tax" as const, label: "Tax & declarations" },
     { id: "loans" as const, label: "Loans & advances" },
     ...(canManage ? [{ id: "settlements" as const, label: "Full & final" }] : []),
-  ];
+  ], isMobile);
+  const tab = picked && tabs.some((x) => x.id === picked) ? picked : tabs[0].id;
   return (
     <>
       <PageHeader title="Payroll" description="Salaries are calculated from CTC, loss-of-pay leave, statutory deductions, loans and approved claims." />

@@ -19,6 +19,8 @@ import { daysInMonth, formatDate, formatMonth, shiftDays, today, weekday } from 
 import { api } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
+import { forDevice } from "@/config/mobile";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 type Tab = "mine" | "approvals" | "compoff" | "calendar" | "holidays" | "policies";
 type TypeForm = Omit<LeaveType, "id" | "createdAt" | "updatedAt" | "companyId" | "archived" | "isCompOff">;
@@ -36,7 +38,8 @@ export default function LeavePage() {
   const { user, canAccess } = useApp();
   const people = usePeople();
   const run = useAction();
-  const [tab, setTab] = React.useState<Tab>("mine");
+  const isMobile = useIsMobile();
+  const [picked, setTab] = React.useState<Tab>("mine");
   const [applying, setApplying] = React.useState(false);
   const [claiming, setClaiming] = React.useState(false);
   const [typeEdit, setTypeEdit] = React.useState<{ id?: string; system?: boolean; v: TypeForm }>();
@@ -63,7 +66,7 @@ export default function LeavePage() {
     ]);
     return { balances, types, allTypes, requests, holidays, isApprover, compOffs, locations };
   }, [user?.id, hasOrg]);
-  const { data: calendar } = useLiveQuery(() => (tab === "calendar" ? api.leave.calendar(calMonth) : Promise.resolve([])), [tab, calMonth]);
+  const { data: calendar } = useLiveQuery(() => (picked === "calendar" ? api.leave.calendar(calMonth) : Promise.resolve([])), [picked, calMonth]);
   const { data: requestedDays } = useLiveQuery(
     async () => (validRange && applying ? api.leave.countDays(from, to, halfDay) : 0),
     [from, to, halfDay, validRange, applying],
@@ -80,14 +83,15 @@ export default function LeavePage() {
   const locName = (id?: string) => data.locations.find((l) => l.id === id)?.name;
   const applicable = data.balances.filter((b) => !b.type.isCompOff || b.available > 0 || b.pending > 0);
 
-  const tabs = [
+  const tabs = forDevice("leave", [
     { id: "mine" as const, label: "My leave" },
     ...(isApprover ? [{ id: "approvals" as const, label: "Approvals", count: waiting.length + compWaiting.length }] : []),
     { id: "compoff" as const, label: "Comp-off" },
     { id: "calendar" as const, label: "Team calendar" },
     { id: "holidays" as const, label: "Holidays" },
     ...(isHr ? [{ id: "policies" as const, label: "Leave types" }] : []),
-  ];
+  ], isMobile);
+  const tab = tabs.some((x) => x.id === picked) ? picked : "mine";
 
   const setType = (patch: Partial<TypeForm>) => typeEdit && setTypeEdit({ ...typeEdit, v: { ...typeEdit.v, ...patch } });
 

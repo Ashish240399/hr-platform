@@ -70,6 +70,25 @@ sign-in page restores it.
 | Workplace | Assets (inventory, assign/return, repair) | | ✓ | ✓ |
 | Insights | HR Analytics, Audit log | | | ✓ |
 
+## Mobile and web
+
+Below the `lg` breakpoint (1024px) the workspace switches to a phone layout
+(`src/components/layout/mobile-shell.tsx`): an app bar, a role-based bottom tab
+bar and a **More** sheet. Phones carry self-service and on-the-go approvals;
+set-up, bulk admin and analysis stay on the web. The split lives in
+`src/config/mobile.ts`.
+
+| On mobile | Web only |
+|---|---|
+| Home, Attendance (clock in/out, regularize, team register, approvals) | Organization, Projects & Timesheets |
+| Leave (apply, approvals, comp-off, team calendar, holidays) | Performance, Hiring, Onboarding & Exit |
+| Payroll: my payslips, tax declarations, loans | Payroll runs, full & final settlements |
+| Expenses (submit, approve), People directory and profiles | Employee import/add/export, Assets |
+| Announcements, Recognition, Documents (read, acknowledge, sign), Helpdesk | Leave types, shifts, letter templates, document authoring, Analytics, Audit log, Company settings |
+
+Opening a web-only page on a phone shows a "available on the web app" notice.
+Service-level permissions are unchanged: this is a UI split, not an access rule.
+
 ## Roles and access
 
 | Role | Scope |

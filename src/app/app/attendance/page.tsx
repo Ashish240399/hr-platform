@@ -21,6 +21,8 @@ import { daysInMonth, formatDate, shiftDays, today, weekday } from "@/core/infra
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { forDevice } from "@/config/mobile";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 const CELL: Record<string, string> = {
   present: "bg-emerald-500/80 text-white", late: "bg-amber-500/80 text-white", half_day: "bg-amber-300 text-black",
@@ -32,7 +34,8 @@ export default function AttendancePage() {
   const { user, company, canAccess } = useApp();
   const people = usePeople();
   const run = useAction();
-  const [tab, setTab] = React.useState<"me" | "team" | "requests" | "shifts">("me");
+  const isMobile = useIsMobile();
+  const [picked, setTab] = React.useState<"me" | "team" | "requests" | "shifts">("me");
   const [shiftEdit, setShiftEdit] = React.useState<{ id?: string; v: Pick<Shift, "name" | "start" | "end" | "graceMinutes" | "color"> }>();
   const [assign, setAssign] = React.useState<{ shiftId: string; userIds: string[] }>();
   const [clocking, setClocking] = React.useState(false);
@@ -86,11 +89,12 @@ export default function AttendancePage() {
   const shiftName = (id?: string) => data.shifts.find((x) => x.id === id)?.name ?? "Default";
   const myRegs = data.regs.filter((r) => r.userId === user.id);
 
-  const tabs = [
+  const tabs = forDevice("attendance", [
     { id: "me" as const, label: "My attendance" },
     ...(isApprover ? [{ id: "team" as const, label: "Team register" }, { id: "requests" as const, label: "Regularizations", count: pendingForMe.length }] : []),
     ...(isHr ? [{ id: "shifts" as const, label: "Shifts" }] : []),
-  ];
+  ], isMobile);
+  const tab = tabs.some((x) => x.id === picked) ? picked : "me";
 
   return (
     <>

@@ -14,9 +14,11 @@ import { formatDate, today } from "@/core/infrastructure/dates";
 import { ROLE_LABELS } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useApp } from "@/providers/app-provider";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 export default function Home() {
   const { user, company, canAccess } = useApp();
+  const isMobile = useIsMobile();
   const people = usePeople();
   const run = useAction();
   const t = today();
@@ -69,7 +71,9 @@ export default function Home() {
   const thisMonth = t.slice(5, 7);
   const birthdays = people.active.filter((u) => u.dateOfBirth?.slice(5, 7) === thisMonth);
   const anniversaries = people.active.filter((u) => u.joiningDate?.slice(5, 7) === thisMonth && u.joiningDate.slice(0, 4) < t.slice(0, 4));
-  const approvals = data.pendingLeave + data.pendingReg + data.pendingExp + data.pendingTime;
+  // Timesheet approvals are web-only, so phones leave them out of the count.
+  const pendingTime = isMobile ? 0 : data.pendingTime;
+  const approvals = data.pendingLeave + data.pendingReg + data.pendingExp + pendingTime;
 
   return (
     <>
@@ -92,7 +96,7 @@ export default function Home() {
             </div>
           </Card>
         )}
-        <StatCard label="Pending approvals" value={approvals} hint={approvals ? `${data.pendingLeave} leave · ${data.pendingReg} attendance · ${data.pendingExp} expenses · ${data.pendingTime} time` : "Nothing waiting on you"} icon={CheckCircle2} tone="#f59e0b" />
+        <StatCard label="Pending approvals" value={approvals} hint={approvals ? `${data.pendingLeave} leave · ${data.pendingReg} attendance · ${data.pendingExp} expenses${isMobile ? "" : ` · ${pendingTime} time`}` : "Nothing waiting on you"} icon={CheckCircle2} tone="#f59e0b" />
         <StatCard label="People" value={people.active.length} hint={`${data.onLeave.length} away today`} icon={Users} tone="#0ea5e9" />
       </div>
 
@@ -106,7 +110,7 @@ export default function Home() {
             </Section>
           )}
           {data.myTasks.length > 0 && (
-            <Section title="Your checklist" actions={<Link href="/app/onboarding" className="text-sm text-primary">Open</Link>}>
+            <Section title="Your checklist" actions={!isMobile && <Link href="/app/onboarding" className="text-sm text-primary">Open</Link>}>
               <ul className="divide-y">
                 {data.myTasks.map((x) => <li key={x.id} className="flex justify-between gap-2 px-4 py-2.5 text-sm"><span>{x.title}</span><span className="text-xs text-muted-foreground">{formatDate(x.dueDate)}</span></li>)}
               </ul>

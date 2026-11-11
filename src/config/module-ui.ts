@@ -25,11 +25,3 @@ export const MODULE_UI: Record<ModuleId, { icon: LucideIcon; href: string; color
   audit: { icon: ScrollText, href: "/app/audit", color: "#475569" },
 };
 
-/** Order of the phone bottom tab bar per role (first four available are shown). */
-export const TAB_PRIORITY: Record<string, ModuleId[]> = {
-  hr_admin: ["dashboard", "employees", "leave", "payroll", "attendance"],
-  manager: ["dashboard", "leave", "attendance", "performance", "employees"],
-  finance: ["dashboard", "payroll", "expenses", "leave", "attendance"],
-  recruiter: ["dashboard", "recruitment", "leave", "attendance", "employees"],
-  employee: ["dashboard", "attendance", "leave", "payroll", "employees"],
-};

@@ -18,16 +18,21 @@ import { formatDate } from "@/core/infrastructure/dates";
 import { api, type UploadedFile } from "@/lib/api/client";
 import { humanize } from "@/lib/utils";
 import { useApp } from "@/providers/app-provider";
+import { forDevice } from "@/config/mobile";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 const PLACEHOLDERS = ["name", "employeeCode", "designation", "department", "location", "joiningDate", "lastWorkingDay", "annualCtc", "manager", "company", "today", "probationEndsAt"];
 type TemplateForm = Pick<LetterTemplate, "name" | "kind" | "body" | "requiresSignature">;
 
 export default function DocumentsPage() {
   const { user } = useApp();
+  const isMobile = useIsMobile();
   const people = usePeople();
   const run = useAction();
   const isHr = user?.role === "hr_admin";
-  const [tab, setTab] = React.useState<"docs" | "templates">("docs");
+  // Writing documents and letter templates is web-only; phones read, acknowledge and sign.
+  const canAuthor = isHr && !isMobile;
+  const [picked, setTab] = React.useState<"docs" | "templates">("docs");
   const [viewing, setViewing] = React.useState<CompanyDocument>();
   const [open, setOpen] = React.useState(false);
   const [signName, setSignName] = React.useState("");
@@ -73,13 +78,14 @@ export default function DocumentsPage() {
     </div>
   );
 
+  const tab = canAuthor ? picked : "docs";
   return (
     <>
-      <PageHeader title="Documents" description="Policies, handbooks and your letters." actions={isHr && <>
+      <PageHeader title="Documents" description="Policies, handbooks and your letters." actions={canAuthor && <>
         <Button variant="outline" onClick={() => setGenerate({ templateId: data.templates[0]?.id ?? "", userId: "" })}><FilePen /> Generate letter</Button>
         <Button onClick={() => { setV({ title: "", category: "policy", body: "", userId: "", requiresAck: false, requiresSignature: false }); setFile(undefined); setOpen(true); }}><Plus /> Add document</Button>
       </>} />
-      {isHr && <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={[{ id: "docs", label: "Documents" }, { id: "templates", label: "Letter templates" }]} /></div>}
+      {canAuthor && <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={forDevice("documents", [{ id: "docs" as const, label: "Documents" }, { id: "templates" as const, label: "Letter templates" }], isMobile)} /></div>}
 
       {tab === "docs" && <>
         <h2 className="mb-2 text-sm font-semibold">Company documents</h2>
