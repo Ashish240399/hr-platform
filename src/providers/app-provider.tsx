@@ -5,6 +5,7 @@ import type { SessionPayload } from "@/api/contract";
 import type { Company, ModuleId, Plan, User } from "@/core/domain/types";
 import { apiClient } from "@/lib/api/client";
 import { errorMessage } from "@/lib/utils";
+import { queryCache } from "@/lib/query-cache";
 import { ToastProvider } from "./toast";
 
 export interface AppState {
@@ -60,6 +61,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const state = React.useMemo<AppState | null>(() => {
     if (!session) return null;
+    // Cached query results belong to one user (and one impersonated company).
+    queryCache.setScope(`${session.user?.id ?? ""}|${session.impersonator?.id ?? ""}|${session.company?.id ?? ""}`);
     const accessible = new Set(session.accessible);
     return { ...session, canAccess: (id) => accessible.has(id), refresh };
   }, [session, refresh]);

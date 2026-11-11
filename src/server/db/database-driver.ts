@@ -36,6 +36,20 @@ export interface DatabaseDriver {
   close(): Promise<void>;
 }
 
+/** Returns a new snapshot with `changes` applied; `snap` is left untouched. */
+export function applyChangeSet(snap: DatabaseSnapshot, changes: ChangeSet): DatabaseSnapshot {
+  const next: DatabaseSnapshot = { collections: { ...snap.collections }, meta: { ...snap.meta } };
+  for (const [name, { upserts, deletes }] of Object.entries(changes.collections)) {
+    const byId = new Map((next.collections[name] ?? []).map((d) => [d.id, d]));
+    for (const id of deletes) byId.delete(id);
+    for (const doc of upserts) byId.set(doc.id, doc);
+    next.collections[name] = [...byId.values()];
+  }
+  for (const [k, v] of Object.entries(changes.meta.set)) next.meta[k] = v;
+  for (const k of changes.meta.remove) delete next.meta[k];
+  return next;
+}
+
 /** Shared behaviour for drivers that keep the whole snapshot in memory. */
 export abstract class SnapshotDriver implements DatabaseDriver {
   abstract readonly name: string;
@@ -50,16 +64,7 @@ export abstract class SnapshotDriver implements DatabaseDriver {
   }
 
   async apply(changes: ChangeSet): Promise<void> {
-    const snap = await this.load();
-    const next: DatabaseSnapshot = { collections: { ...snap.collections }, meta: { ...snap.meta } };
-    for (const [name, { upserts, deletes }] of Object.entries(changes.collections)) {
-      const byId = new Map((next.collections[name] ?? []).map((d) => [d.id, d]));
-      for (const id of deletes) byId.delete(id);
-      for (const doc of upserts) byId.set(doc.id, doc);
-      next.collections[name] = [...byId.values()];
-    }
-    for (const [k, v] of Object.entries(changes.meta.set)) next.meta[k] = v;
-    for (const k of changes.meta.remove) delete next.meta[k];
+    const next = applyChangeSet(await this.load(), changes);
     await this.write(next);
     this.snapshot = next;
   }

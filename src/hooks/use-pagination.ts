@@ -38,7 +38,10 @@ export function usePagedQuery<T>(
 ) {
   const state = usePageState({ pageSize: options.pageSize, resetOn: deps });
   const req: PageRequest = { ...request, page: state.page, pageSize: state.pageSize };
-  const { data, error, loading } = useLiveQuery(() => fetchPage(req), [...deps, state.page, state.pageSize]);
+  // Every paged query wraps fetchPage in the same arrow, so key the cache by fetchPage itself.
+  const { data, error, loading } = useLiveQuery(() => fetchPage(req), [...deps, state.page, state.pageSize], {
+    cacheKey: `paged:${fetchPage.toString()}:${JSON.stringify(request)}`,
+  });
 
   // Keep the previous page on screen while the next one loads.
   const [kept, setKept] = React.useState<Page<T>>();

@@ -21,6 +21,8 @@ import { ExporterRegistry } from "./providers/export/exporter";
 import { FileStorageFactory, type FileStorage } from "./providers/storage/file-storage";
 
 const API_PREFIX = "/api/v1";
+/** Returned by a read-only pass whose action wanted to write. */
+const NEEDS_COMMIT = Symbol("needs-commit");
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export interface ApiProviders {
@@ -107,7 +109,8 @@ export class ApiApplication {
       session = new RequestSessionStore(this.cookies.decode(readCookie(req.headers.get("cookie"), SESSION_COOKIE)));
       const sessionStore = session;
       const appUrl = this.appUrl ?? url.origin;
-      const data = await this.lock.run(async () => {
+      /** One load → run → commit cycle. Without `commit`, returns NEEDS_COMMIT instead of committing changes. */
+      const cycle = async (commit: boolean) => {
         const uow = new UnitOfWork(await this.driver.load());
         const services = createContainer("memory", { store: uow, session: sessionStore, appUrl });
         const after: (() => Promise<void>)[] = [];
@@ -118,12 +121,17 @@ export class ApiApplication {
         const result = raw instanceof BinaryResult ? raw : this.page(ResponseSerializer.serialize(raw), pageRequest);
         const changes = uow.changes();
         if (!isEmptyChangeSet(changes)) {
+          if (!commit) return NEEDS_COMMIT;
           await this.driver.apply(changes);
           await this.outbox.dispatch(changes).catch((e) => console.error("[mail] dispatch failed", e));
         }
         for (const task of after) await task().catch((e) => console.error("[api] after-commit task failed", e));
         return result;
-      });
+      };
+      // Reads run in parallel on the shared snapshot. Commands, and the rare read
+      // that turns out to write (e.g. the first-run demo seed), run one at a time.
+      const unlocked = action.kind === "query" ? await cycle(false) : NEEDS_COMMIT;
+      const data = unlocked === NEEDS_COMMIT ? await this.lock.run(() => cycle(true)) : unlocked;
       if (throttleKey && resource === "auth" && actionName === "login") this.loginThrottle.reset(throttleKey);
       const res = data instanceof BinaryResult ? data.toResponse() : this.json(200, { data });
       return this.withSession(res, session.pending(), secure);
